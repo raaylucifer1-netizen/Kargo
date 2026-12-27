@@ -1,6 +1,7 @@
 "use client";
 import { KeyRound, Lock, Mail, QrCode, ShieldAlert, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import HoldPasswordInput from "@/components/ui/HoldPasswordInput";
 import { api } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
 
@@ -177,10 +178,8 @@ export default function DeleteStaffModal({
             <span className="label flex items-center gap-1.5">
               <Lock size={12} /> Owner Password
             </span>
-            <input
-              type="password"
-              className="input"
-              style={fieldErrors.password ? { borderColor: "#ef4444" } : undefined}
+            <HoldPasswordInput
+              hasError={!!fieldErrors.password}
               value={password}
               onChange={(e) => {
                 setPassword(e.target.value);

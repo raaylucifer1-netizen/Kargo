@@ -2,6 +2,7 @@
 import { Shield, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import HoldPasswordInput from "@/components/ui/HoldPasswordInput";
 import { api } from "@/lib/api";
 
 export default function SignupPage() {
@@ -50,7 +51,7 @@ export default function SignupPage() {
           <>
             <label className="block"><span className="label">Your Full Name</span><input className="input" required value={fullName} onChange={(e) => setFullName(e.target.value)} /></label>
             <label className="block"><span className="label">Real Email (Gmail / Outlook / Yahoo / Work)</span><input className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-            <label className="block"><span className="label">Password</span><input className="input" type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+            <label className="block"><span className="label">Password</span><HoldPasswordInput required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block"><span className="label">Main Warehouse / Business</span><input className="input" required value={businessName} onChange={(e) => setBusinessName(e.target.value)} placeholder="e.g. Knight Central" /></label>
               <label className="block"><span className="label">City</span><input className="input" required value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. Indore" /></label>

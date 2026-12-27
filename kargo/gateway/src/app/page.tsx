@@ -3,6 +3,7 @@
 import { ArrowRight, Boxes, Lock, LogIn, Mail, ShieldCheck, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import HoldPasswordInput from "@/components/HoldPasswordInput";
 import ThemeToggle from "@/components/ThemeToggle";
 import { createClient } from "@/lib/supabase/client";
 
@@ -58,6 +59,7 @@ export default function KargoGatewayPage() {
 
     try {
       const supabase = createClient();
+      await supabase.auth.signOut({ scope: "local" }).catch(() => {});
       const { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
@@ -95,6 +97,7 @@ export default function KargoGatewayPage() {
       const hash = new URLSearchParams({
         access_token,
         refresh_token,
+        expected_uid: authData.user.id,
         next: target.next,
       }).toString();
 
@@ -177,23 +180,21 @@ export default function KargoGatewayPage() {
               <span className="text-xs font-medium uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>
                 Password
               </span>
-              <div className="relative">
-                <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: fieldErrors.password ? "#ef4444" : "var(--kg-muted)" }} />
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: "" }));
-                  }}
-                  className="w-full rounded-lg border pl-10 pr-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
-                  style={{
-                    backgroundColor: "var(--kg-field)",
-                    borderColor: fieldErrors.password ? "#ef4444" : "var(--kg-border)",
-                    color: "var(--kg-ink)",
-                  }}
-                />
-              </div>
+              <HoldPasswordInput
+                value={password}
+                hasError={!!fieldErrors.password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: "" }));
+                }}
+                leftIcon={
+                  <Lock
+                    size={16}
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2"
+                    style={{ color: fieldErrors.password ? "#ef4444" : "var(--kg-muted)" }}
+                  />
+                }
+              />
               {fieldErrors.password && <p className="text-[11px] text-red-500">{fieldErrors.password}</p>}
             </label>
 

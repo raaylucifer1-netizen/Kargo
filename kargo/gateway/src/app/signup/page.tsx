@@ -3,6 +3,7 @@
 import { ArrowLeft, KeyRound, Mail, ShieldCheck, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import HoldPasswordInput from "@/components/HoldPasswordInput";
 import ThemeToggle from "@/components/ThemeToggle";
 import { createClient } from "@/lib/supabase/client";
 
@@ -179,11 +180,9 @@ export default function KargoSignupPage() {
 
                 <label className="block space-y-1">
                   <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>Password</span>
-                  <input
-                    className="w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
-                    style={{ backgroundColor: "var(--kg-field)", borderColor: fieldErrors.password ? "#ef4444" : "var(--kg-border)", color: "var(--kg-ink)" }}
-                    type="password"
+                  <HoldPasswordInput
                     value={password}
+                    hasError={!!fieldErrors.password}
                     onChange={(e) => {
                       setPassword(e.target.value);
                       if (fieldErrors.password) setFieldErrors((p) => ({ ...p, password: "" }));

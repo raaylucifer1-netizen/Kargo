@@ -21,19 +21,31 @@ export default function AuthHandoffPage() {
         const refresh_token = params.get("refresh_token");
         const next = params.get("next") || "/";
 
+        const expectedUid = params.get("expected_uid");
+
         if (!access_token || !refresh_token) {
           window.location.replace("/login");
           return;
         }
 
+        // Clear any previous user's cached session & local Supabase cookies before establishing new session
+        localStorage.removeItem("wos.session.v1");
         const supabase = createClient();
-        const { error: sessionErr } = await supabase.auth.setSession({
+        await supabase.auth.signOut({ scope: "local" }).catch(() => {});
+
+        const { data: sessionData, error: sessionErr } = await supabase.auth.setSession({
           access_token,
           refresh_token,
         });
 
         if (sessionErr) {
           if (!cancelled) setError(sessionErr.message);
+          return;
+        }
+
+        if (expectedUid && sessionData.user?.id && sessionData.user.id !== expectedUid) {
+          await supabase.auth.signOut({ scope: "local" }).catch(() => {});
+          if (!cancelled) setError("Session mismatch detected. Please sign in again.");
           return;
         }
 

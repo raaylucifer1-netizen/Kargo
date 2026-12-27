@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { LogIn, Shield, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
+import HoldPasswordInput from "@/components/ui/HoldPasswordInput";
 import { createClient } from "@/lib/supabase/client";
 import { ROLE_HOME, type Role } from "@/types/wms";
 
@@ -46,7 +47,7 @@ export default function LoginPage() {
           </Link>
         </div>
         <label className="block"><span className="label">Email</span><input className="input" name="email" type="email" required autoComplete="username" /></label>
-        <label className="block"><span className="label">Password</span><input className="input" name="password" type="password" required autoComplete="current-password" /></label>
+        <label className="block"><span className="label">Password</span><HoldPasswordInput name="password" required autoComplete="current-password" /></label>
         {error && <p role="alert" className="text-sm text-crit">{error}</p>}
         <button className="btn min-h-[56px] w-full" disabled={busy}><LogIn size={18} />{busy ? "Signing in" : "Sign in"}</button>
         <p className="text-center text-xs text-muted">

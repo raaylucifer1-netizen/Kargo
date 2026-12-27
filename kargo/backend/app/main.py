@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from .core.config import get_settings
@@ -6,8 +6,24 @@ from .modules.shared import auth, categories, hrms, materials, payments, reports
 from .modules.warehouse import inward, stock, transfers
 
 app = FastAPI(title="KARGO Warehouse API")
-app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_list,
-                   allow_methods=["*"], allow_headers=["Authorization", "Content-Type"])
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_settings().cors_list,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(self), microphone=()"
+    if request.url.path.startswith("/api/auth/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 # Module B: add its routers to this tuple
 for module in (auth, categories, hrms, inward, materials, payments, stock, reports, transfers):

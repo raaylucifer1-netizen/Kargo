@@ -3,13 +3,15 @@ import hashlib
 import json
 import secrets
 import smtplib
+import time
 import urllib.error
 import urllib.request
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials
 from postgrest.exceptions import APIError
 from supabase import AsyncClient
@@ -24,6 +26,33 @@ from ...schemas.wms import (
 )
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+_RATE_BUCKETS: dict[str, list[float]] = defaultdict(list)
+
+
+def _enforce_rate_limit(key: str, max_calls: int, window_seconds: int = 600):
+    now = time.monotonic()
+    bucket = [t for t in _RATE_BUCKETS[key] if now - t < window_seconds]
+    if len(bucket) >= max_calls:
+        _RATE_BUCKETS[key] = bucket
+        raise HTTPException(429, "Too many requests. Please wait a few minutes before trying again.")
+    bucket.append(now)
+    _RATE_BUCKETS[key] = bucket
+
+
+async def _assert_owner_warehouse(db: AsyncClient, owner_id: str, warehouse_id: UUID | str | None):
+    if not warehouse_id:
+        return
+    rows = (
+        await db.table("warehouses")
+        .select("id")
+        .eq("id", str(warehouse_id))
+        .eq("owner_id", owner_id)
+        .limit(1)
+        .execute()
+    ).data
+    if not rows:
+        raise HTTPException(403, "Selected warehouse does not belong to your organization")
 
 
 async def _next_employee_code(db: AsyncClient, owner_id: str) -> str:
@@ -154,8 +183,11 @@ async def _provision_owner_workspace(db: AsyncClient, uid: str, full_name: str, 
 
 
 @router.post("/send-otp")
-async def send_otp(body: OtpSendInput, db: AsyncClient = Depends(get_db)):
+async def send_otp(body: OtpSendInput, request: Request, db: AsyncClient = Depends(get_db)):
     email = validate_real_email(body.email)
+    ip = request.client.host if request.client else "unknown"
+    _enforce_rate_limit(f"otp:email:{email}", 5, 600)
+    _enforce_rate_limit(f"otp:ip:{ip}", 15, 600)
     otp = f"{secrets.randbelow(900000) + 100000}"
     expires = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
     try:
@@ -351,6 +383,9 @@ async def list_staff(user: CurrentUser = Depends(require_roles(["owner"])), db: 
 async def create_staff(body: StaffCreate, user: CurrentUser = Depends(require_roles(["owner"])),
                        db: AsyncClient = Depends(get_db)):
     await _enforce_role_and_seats(db, user, body.role, check_seat=True)
+    oid = str(user.owner_id or user.id)
+    if body.role != "owner":
+        await _assert_owner_warehouse(db, oid, body.warehouse_id)
     email = validate_real_email(body.email)
     try:
         created = await db.auth.admin.create_user({
@@ -384,13 +419,17 @@ async def create_staff(body: StaffCreate, user: CurrentUser = Depends(require_ro
 async def update_staff(user_id: UUID, body: StaffUpdate, user: CurrentUser = Depends(require_roles(["owner"])),
                        db: AsyncClient = Depends(get_db)):
     changes = body.model_dump(mode="json", exclude_unset=True)
+    oid = str(user.owner_id or user.id)
+    if str(user_id) == str(user.id) and changes.get("role") and changes["role"] != "owner":
+        raise HTTPException(400, "You cannot demote your own owner account")
     if changes.get("role"):
         await _enforce_role_and_seats(db, user, changes["role"], check_seat=False)
     if changes.get("role") == "owner":
         changes["warehouse_id"] = None
+    elif changes.get("warehouse_id"):
+        await _assert_owner_warehouse(db, oid, changes["warehouse_id"])
     if not changes:
         raise HTTPException(400, "Nothing to update")
-    oid = str(user.owner_id or user.id)
     res = await db.table("profiles").update(changes).eq("id", str(user_id)).eq("owner_id", oid).execute()
     if not res.data:
         raise HTTPException(404, "Staff member not found")
@@ -420,6 +459,7 @@ async def delete_staff(
     db: AsyncClient = Depends(get_db),
 ):
     oid = str(user.owner_id or user.id)
+    _enforce_rate_limit(f"delete_staff:{oid}", 10, 600)
     if str(user_id) == str(user.id):
         raise HTTPException(400, "You cannot delete your own owner account")
 
@@ -509,8 +549,9 @@ async def delete_staff(
 async def create_invite(body: InviteCreate, user: CurrentUser = Depends(require_roles(["owner"])),
                         db: AsyncClient = Depends(get_db)):
     await _enforce_role_and_seats(db, user, body.role, check_seat=True)
-    token = secrets.token_urlsafe(16)
     oid = str(user.owner_id or user.id)
+    await _assert_owner_warehouse(db, oid, body.warehouse_id)
+    token = secrets.token_urlsafe(16)
     inv = (await db.table("staff_invites").insert({
         "token": token,
         "owner_id": oid,

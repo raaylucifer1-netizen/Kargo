@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useContext, useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { createClient } from "@/lib/supabase/client";
 import type { Profile, Warehouse } from "@/types/wms";
 import OfflineSyncBanner from "./OfflineSyncBanner";
 import TopTelemetryBar from "./TopTelemetryBar";
@@ -18,10 +19,20 @@ export default function AppShell({ title, children }: { title: string; children:
     const savedTheme = localStorage.getItem("kargo-theme");
     if (savedTheme) document.documentElement.dataset.theme = savedTheme;
 
-    const cached = localStorage.getItem(CACHE);
-    if (cached) {
-      try { setSession(JSON.parse(cached)); } catch {}
+    const cachedRaw = localStorage.getItem(CACHE);
+    let parsedCache: Session | null = null;
+    if (cachedRaw) {
+      try { parsedCache = JSON.parse(cachedRaw); } catch {}
     }
+
+    createClient().auth.getSession().then(({ data }) => {
+      const activeUid = data.session?.user?.id;
+      if (parsedCache && activeUid && parsedCache.profile?.id === activeUid) {
+        setSession(parsedCache);
+      } else if (cachedRaw) {
+        localStorage.removeItem(CACHE);
+      }
+    });
 
     Promise.all([api.get<Profile>("/api/auth/me"), api.get<Warehouse[]>("/api/auth/warehouses")])
       .then(([profile, warehouses]) => {
@@ -29,8 +40,10 @@ export default function AppShell({ title, children }: { title: string; children:
         setSession({ profile, warehouses });
       })
       .catch((e) => {
-        if (!cached) setError(e.message);
-        else if (e.status === 401 || e.status === 403) setError(e.message);
+        if (e.status === 401 || e.status === 403 || !parsedCache) {
+          localStorage.removeItem(CACHE);
+          setError(e.message);
+        }
       });
   }, []);
 
