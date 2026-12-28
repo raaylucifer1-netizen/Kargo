@@ -1,5 +1,5 @@
 "use client";
-import { KeyRound, Lock, Mail, QrCode, ShieldAlert, Trash2, X } from "lucide-react";
+import { ArrowRight, KeyRound, Lock, Mail, QrCode, ShieldAlert, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import HoldPasswordInput from "@/components/ui/HoldPasswordInput";
 import { api } from "@/lib/api";
@@ -149,13 +149,6 @@ export default function DeleteStaffModal({
           </button>
         </div>
 
-        <p className="rounded-lg border border-line bg-field px-3 py-2 text-xs text-muted">
-          Deleting removes this employee&apos;s login permanently. Other Employee IDs will{" "}
-          <span className="font-semibold text-ink">not shift</span>, and{" "}
-          <span className="num font-semibold text-ok">{employee.employee_code ?? "this ID"}</span>{" "}
-          will be assigned to the next new employee.
-        </p>
-
         <div className="flex gap-2 text-xs">
           <button
             type="button"
@@ -282,10 +275,11 @@ export default function DeleteStaffModal({
             </button>
             <button
               type="submit"
-              className="btn flex-1 border-crit bg-crit/15 text-crit hover:bg-crit/25"
+              aria-label="Confirm and remove employee"
+              className="btn flex-1 border-blue-500 bg-blue-600 text-white hover:bg-blue-500"
               disabled={busy}
             >
-              <Trash2 size={14} /> {busy ? "Verifying..." : "Authorize & Delete"}
+              {busy ? "Verifying..." : <ArrowRight size={18} />}
             </button>
           </div>
         </form>

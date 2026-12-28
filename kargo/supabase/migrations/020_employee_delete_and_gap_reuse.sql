@@ -61,7 +61,6 @@ begin
   update stock_boxes set inspected_by = p_owner_id where inspected_by = p_user_id;
   update stock_boxes set putaway_by = p_owner_id where putaway_by = p_user_id;
   update stock_boxes set picked_by = null where picked_by = p_user_id;
-  update stock_boxes set gate_out_by = null where gate_out_by = p_user_id;
   update serialized_labels set created_by = p_owner_id where created_by = p_user_id;
 
   update staff_invites set created_by = p_owner_id where created_by = p_user_id;
@@ -69,11 +68,11 @@ begin
 
   update attendance_logs set marked_by = p_owner_id where marked_by = p_user_id;
   update salary_payments set paid_by = p_owner_id where paid_by = p_user_id;
-  update shift_swap_requests set reviewed_by = null where reviewed_by = p_user_id;
-  update shift_swap_requests set replacement_user_id = null where replacement_user_id = p_user_id;
+  update shift_requests set reviewed_by = null where reviewed_by = p_user_id;
+  update shift_requests set replacement_user_id = null where replacement_user_id = p_user_id;
 
   -- Remove employee's personal HRMS records
-  delete from shift_swap_requests where user_id = p_user_id;
+  delete from shift_requests where user_id = p_user_id;
   delete from salary_payments where user_id = p_user_id;
   delete from attendance_logs where user_id = p_user_id;
   delete from employee_payroll_config where user_id = p_user_id;
