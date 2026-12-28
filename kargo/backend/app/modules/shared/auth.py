@@ -564,12 +564,16 @@ async def create_location(body: LocationCreate, user: CurrentUser = Depends(requ
 
 
 @router.get("/staff")
-async def list_staff(user: CurrentUser = Depends(require_roles(["owner"])), db: AsyncClient = Depends(get_db)):
+async def list_staff(user: CurrentUser = Depends(require_roles(["owner", "manager"])), db: AsyncClient = Depends(get_db)):
     oid = str(user.owner_id or user.id)
-    profiles = (await db.table("profiles")
-                .select("*,warehouses:warehouses!profiles_warehouse_id_fkey(name)")
-                .eq("owner_id", oid)
-                .order("created_at", desc=True).execute()).data
+    pq = (
+        db.table("profiles")
+        .select("*,warehouses:warehouses!profiles_warehouse_id_fkey(name)")
+        .eq("owner_id", oid)
+    )
+    if user.role == "manager" and user.warehouse_id:
+        pq = pq.eq("warehouse_id", str(user.warehouse_id))
+    profiles = (await pq.order("created_at", desc=True).execute()).data
     code_map = await owner_employee_code_map(db, oid)
     users = await db.auth.admin.list_users()
     user_map = {str(u.id): {"email": u.email, "last_sign_in_at": str(u.last_sign_in_at) if u.last_sign_in_at else None} for u in users}

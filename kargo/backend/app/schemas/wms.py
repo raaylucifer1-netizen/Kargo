@@ -252,6 +252,11 @@ class WillingToggleInput(Strict):
     willing_to_swap: bool
 
 
+class SelfAttendanceMarkInput(Strict):
+    status: Literal["PRESENT", "HALF_DAY", "ABSENT", "LEAVE"]
+    notes: str | None = Field(None, max_length=200)
+
+
 class ShiftRequestCreate(Strict):
     work_date: date
     to_shift_id: UUID

@@ -1,11 +1,12 @@
 "use client";
-import { Camera, PackagePlus } from "lucide-react";
+import { Camera, PackagePlus, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import AppShell from "@/components/layout/AppShell";
 import KpiCard from "@/components/ui/KpiCard";
 import BarcodeScannerModal from "@/components/shared/BarcodeScannerModal";
 import LedgerHistoryTable from "@/components/manager/LedgerHistoryTable";
 import LiveInventoryTable from "@/components/manager/LiveInventoryTable";
+import ManagerEmployeesPanel from "@/components/manager/ManagerEmployeesPanel";
 import MaterialModal from "@/components/manager/MaterialModal";
 import ProductLookupModal from "@/components/supervisor/ProductLookupModal";
 import ReplenishmentPanel from "@/components/manager/ReplenishmentPanel";
@@ -16,7 +17,7 @@ import type { LedgerPage } from "@/types/wms";
 
 function Operations() {
   const { stock, materials, live, version, reload, error } = useStock();
-  const [tab, setTab] = useState<"inventory" | "replenishment" | "transfers" | "ledger">("inventory");
+  const [tab, setTab] = useState<"inventory" | "replenishment" | "transfers" | "ledger" | "employees">("inventory");
   const [modal, setModal] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [lookupCode, setLookupCode] = useState<string | null>(null);
@@ -38,16 +39,20 @@ function Operations() {
       </div>
       {error && <p role="alert" className="text-sm text-crit">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        {(["inventory", "replenishment", "transfers", "ledger"] as const).map((t) => (
-          <button key={t} className={`btn capitalize ${tab === t ? "border-ink" : "text-muted"}`} onClick={() => setTab(t)}>{t}</button>
+        {(["inventory", "replenishment", "transfers", "ledger", "employees"] as const).map((t) => (
+          <button key={t} className={`btn capitalize ${tab === t ? "border-ink" : "text-muted"}`} onClick={() => setTab(t)}>
+            {t === "employees" ? "Employees List" : t}
+          </button>
         ))}
-        <button className="btn ml-auto" onClick={() => setScanning(true)}><Camera size={16} /> Scan</button>
+        <button className={`btn ml-auto ${tab === "employees" ? "border-ok text-ok" : ""}`} onClick={() => setTab("employees")}><Users size={16} /> Employees</button>
+        <button className="btn" onClick={() => setScanning(true)}><Camera size={16} /> Scan</button>
         <button className="btn" onClick={() => setModal(true)}><PackagePlus size={16} /> Materials</button>
       </div>
       {tab === "inventory" && <LiveInventoryTable rows={stock} live={live} />}
       <ReplenishmentPanel version={version} onDispatched={reload} showTable={tab === "replenishment"} />
       {tab === "transfers" && <TransfersPanel materials={materials} onChanged={reload} />}
       {tab === "ledger" && <LedgerHistoryTable materials={materials} version={version} />}
+      {tab === "employees" && <ManagerEmployeesPanel />}
       {modal && <MaterialModal materials={materials} onClose={() => setModal(false)} onSaved={reload} />}
       {scanning && (
         <BarcodeScannerModal

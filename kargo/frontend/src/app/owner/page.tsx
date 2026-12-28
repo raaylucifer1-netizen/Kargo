@@ -1,5 +1,5 @@
 "use client";
-import { Building2, CheckCircle2, Download, PackagePlus, QrCode, SlidersHorizontal, UserPlus } from "lucide-react";
+import { Building2, CheckCircle2, Download, PackagePlus, QrCode, SlidersHorizontal, UserPlus, Users } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import AppShell, { useSession } from "@/components/layout/AppShell";
@@ -36,7 +36,8 @@ function Control() {
           {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.location}</option>)}
         </select>
         <div className="grid grid-cols-2 gap-2 sm:ml-auto sm:flex sm:flex-wrap">
-          <button className="btn text-xs sm:text-sm" onClick={() => setStaffModal(true)}><UserPlus size={15} /> Staff</button>
+          <button className={`btn text-xs sm:text-sm ${tab === "employees" ? "border-ok text-ok" : ""}`} onClick={() => setTab("employees")}><Users size={15} /> Employees List</button>
+          <button className="btn text-xs sm:text-sm" onClick={() => setStaffModal(true)}><UserPlus size={15} /> Add Staff</button>
           <button className="btn text-xs sm:text-sm" onClick={() => setLocModal(true)}><Building2 size={15} /> Hubs</button>
           <button className="btn border-warn text-warn text-xs sm:text-sm" onClick={() => setModal(true)}><SlidersHorizontal size={15} /> Adjust</button>
           <button
@@ -52,7 +53,7 @@ function Control() {
       <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         {([
           ["overview", "Overview & Profit"],
-          ["employees", "Warehouse Staff"],
+          ["employees", "Employees List"],
           ["transfers", "Transfers"],
           ["audit", "Activity Log"],
           ["security", "Security Log"],

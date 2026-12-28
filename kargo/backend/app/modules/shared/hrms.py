@@ -15,6 +15,7 @@ from ...schemas.wms import (
     AttendanceMark,
     PayrollConfigUpdate,
     SalaryPayInput,
+    SelfAttendanceMarkInput,
     ShiftAssignInput,
     ShiftCreate,
     ShiftRequestCreate,
@@ -70,7 +71,7 @@ async def my_status(user: CurrentUser = Depends(get_current_user), db: AsyncClie
             .eq("user_id", str(user.id))
             .order("work_date", desc=True).limit(14).execute()).data
     period_logs = (await db.table("attendance_logs")
-                   .select("work_date,check_in_at,check_out_at")
+                   .select("work_date,status,check_in_at,check_out_at")
                    .eq("user_id", str(user.id))
                    .gte("work_date", q_start)
                    .lte("work_date", q_end).execute()).data
@@ -87,6 +88,16 @@ async def my_status(user: CurrentUser = Depends(get_current_user), db: AsyncClie
         _hours_between(l.get("check_in_at"), l.get("check_out_at"))
         for l in period_logs if m_start <= l["work_date"] <= m_end
     ), 2)
+
+    m_counts = {"PRESENT": 0, "HALF_DAY": 0, "ABSENT": 0, "LEAVE": 0}
+    for pl in period_logs:
+        if m_start <= pl["work_date"] <= m_end and pl.get("status") in m_counts:
+            m_counts[pl["status"]] += 1
+    cfg_row = cfg_res.data[0] if cfg_res.data else None
+    base_salary = float(cfg_row.get("monthly_salary") or 0) if cfg_row else 0.0
+    wd_per_month = int(cfg_row.get("working_days_per_month") or 26) if cfg_row else 26
+    effective_days = round(m_counts["PRESENT"] + 0.5 * m_counts["HALF_DAY"], 2)
+    calculated_earned = round((base_salary / wd_per_month) * effective_days, 2) if wd_per_month > 0 else 0.0
 
     slips = (await db.table("salary_payments")
              .select("*")
@@ -108,11 +119,48 @@ async def my_status(user: CurrentUser = Depends(get_current_user), db: AsyncClie
             "weekly_hours": weekly_hours,
             "monthly_hours": monthly_hours,
         },
-        "config": cfg_res.data[0] if cfg_res.data else None,
+        "monthly_summary": {
+            "month_key": ref_date.strftime("%Y-%m"),
+            "present_days": m_counts["PRESENT"],
+            "half_days": m_counts["HALF_DAY"],
+            "absent_days": m_counts["ABSENT"],
+            "leave_days": m_counts["LEAVE"],
+            "effective_days": effective_days,
+            "monthly_salary": base_salary,
+            "working_days_per_month": wd_per_month,
+            "calculated_earned": calculated_earned,
+        },
+        "config": cfg_row,
         "recent_logs": enriched_logs,
         "salary_slips": slips,
         "assigned_swaps": assigned_swaps,
     }
+
+
+@router.post("/my-status/mark", dependencies=[Depends(hrms_basic)])
+async def mark_my_status(body: SelfAttendanceMarkInput, user: CurrentUser = Depends(get_current_user),
+                         db: AsyncClient = Depends(get_db)):
+    await check_and_consume_trial(db, owner_scope_id(user))
+    today = _today_ist().isoformat()
+    existing = (await db.table("attendance_logs").select("*").eq("user_id", str(user.id)).eq("work_date", today).limit(1).execute()).data
+    prev = existing[0] if existing else {}
+    cfg = (await db.table("employee_payroll_config").select("shift_id").eq("user_id", str(user.id)).limit(1).execute()).data
+    shift_id = prev.get("shift_id") or (cfg[0]["shift_id"] if cfg else None)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    check_in_at = prev.get("check_in_at")
+    if body.status in ("PRESENT", "HALF_DAY") and not check_in_at:
+        check_in_at = now_iso
+    payload = {
+        "user_id": str(user.id),
+        "warehouse_id": str(user.warehouse_id) if user.warehouse_id else None,
+        "shift_id": shift_id,
+        "work_date": today,
+        "status": body.status,
+        "check_in_at": check_in_at,
+        "notes": body.notes,
+        "marked_by": str(user.id),
+    }
+    return (await db.table("attendance_logs").upsert(payload, on_conflict="user_id,work_date").execute()).data[0]
 
 
 @router.post("/willing-to-swap", dependencies=[Depends(hrms_swaps)])

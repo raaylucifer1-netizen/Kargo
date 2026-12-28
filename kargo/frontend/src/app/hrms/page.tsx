@@ -17,6 +17,10 @@ interface MyStatus {
   today: string;
   employee_code?: string | null;
   hours_summary?: { daily_hours: number; weekly_hours: number; monthly_hours: number };
+  monthly_summary?: {
+    month_key: string; present_days: number; half_days: number; absent_days: number; leave_days: number;
+    effective_days: number; monthly_salary: number; working_days_per_month: number; calculated_earned: number;
+  };
   today_log: { work_date: string; check_in_at: string | null; check_out_at: string | null; hours?: number; status: string; shifts?: { name: string; start_time: string; end_time: string } | null } | null;
   config: { monthly_salary: number; working_days_per_month: number; willing_to_swap?: boolean; shifts?: { name: string; start_time: string; end_time: string } | null } | null;
   recent_logs: { id: string; work_date: string; check_in_at: string | null; check_out_at: string | null; hours?: number; status: string; shifts?: { name: string } | null }[];
@@ -142,6 +146,14 @@ function HrmsDesk() {
     setError(""); setNotice("");
     try { await api.post("/api/hrms/check-out", {}); setNotice("Checked out for today"); loadMy(); }
     catch (e) { setError((e as Error).message); }
+  }
+  async function markSelf(status: AttStatus) {
+    setError(""); setNotice("");
+    try {
+      await api.post("/api/hrms/my-status/mark", { status });
+      setNotice(`Marked today's status as ${status.replace("_", " ")}`);
+      loadMy();
+    } catch (e) { setError((e as Error).message); }
   }
   async function toggleWilling(val: boolean) {
     setError("");
@@ -276,11 +288,53 @@ function HrmsDesk() {
             <button type="button" className="btn min-h-[48px] border-out text-out" disabled={!my.today_log?.check_in_at || !!my.today_log?.check_out_at} onClick={doCheckOut}>
               <LogOut size={16} /> {my.today_log?.check_out_at ? `Out: ${stamp(my.today_log.check_out_at)}` : "Check Out"}
             </button>
+
+            <div className="flex flex-wrap items-center gap-1.5 border-l border-line pl-3">
+              <span className="text-[11px] font-semibold uppercase text-muted mr-1">Mark Today:</span>
+              {([
+                ["PRESENT", "P", "Present", "border-ok text-ok"],
+                ["HALF_DAY", "H", "Half-Day", "border-warn text-warn"],
+                ["ABSENT", "A", "Absent", "border-crit text-crit"],
+                ["LEAVE", "L", "Leave", "border-line text-muted"],
+              ] as const).map(([st, short, label, cls]) => (
+                <button
+                  key={st}
+                  type="button"
+                  title={label}
+                  onClick={() => markSelf(st)}
+                  className={`btn min-h-[38px] px-2.5 text-xs ${my.today_log?.status === st ? `${cls} bg-field font-bold` : "text-muted"}`}
+                >
+                  {short} · {label}
+                </button>
+              ))}
+            </div>
+
             <label className="ml-auto flex cursor-pointer items-center gap-2 text-xs text-muted">
               <input type="checkbox" checked={!!my.config?.willing_to_swap} onChange={(e) => toggleWilling(e.target.checked)} />
               Willing to cover swapped shifts (Auto-Swap)
             </label>
           </div>
+
+          {my.monthly_summary && (
+            <section className="panel p-4 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-muted">
+                  Monthly Attendance &amp; Auto Pay Formula ({my.monthly_summary.month_key})
+                </span>
+                <span className="num text-[11px] text-muted">
+                  Formula: (₹{qty(my.monthly_summary.monthly_salary)} / {my.monthly_summary.working_days_per_month} days) &times; {my.monthly_summary.effective_days} eff. days
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-6 text-center">
+                <div className="rounded border border-ok/30 bg-field p-2"><div className="text-[10px] text-muted">PRESENT (P)</div><div className="num text-base font-bold text-ok">{my.monthly_summary.present_days}</div></div>
+                <div className="rounded border border-warn/30 bg-field p-2"><div className="text-[10px] text-muted">HALF-DAY (H)</div><div className="num text-base font-bold text-warn">{my.monthly_summary.half_days}</div></div>
+                <div className="rounded border border-crit/30 bg-field p-2"><div className="text-[10px] text-muted">ABSENT (A)</div><div className="num text-base font-bold text-crit">{my.monthly_summary.absent_days}</div></div>
+                <div className="rounded border border-line bg-field p-2"><div className="text-[10px] text-muted">LEAVE (L)</div><div className="num text-base font-bold text-muted">{my.monthly_summary.leave_days}</div></div>
+                <div className="rounded border border-line bg-field p-2"><div className="text-[10px] text-muted">EFFECTIVE DAYS</div><div className="num text-base font-bold">{my.monthly_summary.effective_days}</div></div>
+                <div className="rounded border border-ok/40 bg-field p-2"><div className="text-[10px] text-muted">EST. EARNED</div><div className="num text-base font-bold text-ok">₹{qty(my.monthly_summary.calculated_earned)}</div></div>
+              </div>
+            </section>
+          )}
 
           {my.assigned_swaps && my.assigned_swaps.length > 0 && (
             <section className="panel border-ok/40 p-4 space-y-2">
