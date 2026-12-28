@@ -50,6 +50,7 @@ class CurrentUser(BaseModel):
     full_name: str
     role: str
     warehouse_id: UUID | None = None
+    warehouse_ids: list[str] = []
     owner_id: UUID | None = None
     employee_code: str | None = None
     email: str | None = None
@@ -123,10 +124,12 @@ async def get_current_user(
         raise HTTPException(403, "No profile assigned to this account")
     row = res.data[0]
     oid = str(row.get("owner_id") or row["id"])
-    code_map, sub = await asyncio.gather(
+    code_map, sub, wh_res = await asyncio.gather(
         owner_employee_code_map(db, oid),
         get_owner_subscription(db, oid),
+        db.table("warehouses").select("id").eq("owner_id", oid).execute(),
     )
+    row["warehouse_ids"] = [w["id"] for w in (wh_res.data or [])]
     row["employee_code"] = code_map.get(row["id"], row.get("employee_code"))
     row["email"] = claims.get("email")
     row["aal"] = claims.get("aal", "aal1")
@@ -161,8 +164,10 @@ def require_roles(roles: list[str]):
 
 
 def scoped_warehouse(user: CurrentUser, requested: UUID | None) -> UUID | None:
-    """Owners may query any or all warehouses; everyone else is pinned to their own."""
+    """Owners may query any of their own warehouses; everyone else is pinned to their assigned warehouse."""
     if user.role == "owner":
+        if requested and str(requested) not in user.warehouse_ids:
+            raise HTTPException(403, "Warehouse does not belong to your organization")
         return requested
     if requested and requested != user.warehouse_id:
         raise HTTPException(403, "Warehouse not assigned to you")
@@ -174,6 +179,8 @@ def owner_scope_id(user: CurrentUser) -> str:
 
 
 async def owner_warehouse_ids(db: AsyncClient, user: CurrentUser) -> list[str]:
+    if user.warehouse_ids:
+        return user.warehouse_ids
     oid = owner_scope_id(user)
     rows = (await db.table("warehouses").select("id").eq("owner_id", oid).execute()).data
     return [r["id"] for r in rows]

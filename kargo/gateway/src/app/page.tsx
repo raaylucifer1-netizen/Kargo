@@ -453,6 +453,11 @@ export default function KargoGatewayPage() {
               Create New Ecosystem Account
             </Link>
           </div>
+          <div className="mt-4 flex items-center justify-center gap-4 text-[11px]" style={{ color: "var(--kg-muted)" }}>
+            <Link href="/privacy" className="hover:text-emerald-500 hover:underline">Privacy Policy</Link>
+            <span>&middot;</span>
+            <Link href="/terms" className="hover:text-emerald-500 hover:underline">Terms of Service</Link>
+          </div>
         </section>
       </div>
     </main>

@@ -1,5 +1,5 @@
 "use client";
-import { Building2, CheckCircle2, PackagePlus, QrCode, SlidersHorizontal, UserPlus } from "lucide-react";
+import { Building2, CheckCircle2, Download, PackagePlus, QrCode, SlidersHorizontal, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import AppShell, { useSession } from "@/components/layout/AppShell";
@@ -12,6 +12,7 @@ import StaffModal from "@/components/owner/StaffModal";
 import StockAdjustmentModal from "@/components/owner/StockAdjustmentModal";
 import LedgerHistoryTable from "@/components/manager/LedgerHistoryTable";
 import TransfersPanel from "@/components/manager/TransfersPanel";
+import { api, today } from "@/lib/api";
 import { useStock } from "@/lib/useStock";
 
 type Tab = "overview" | "employees" | "transfers" | "audit" | "security";
@@ -34,10 +35,17 @@ function Control() {
           <option value="">All Warehouses</option>
           {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.location}</option>)}
         </select>
-        <div className="grid grid-cols-3 gap-2 sm:ml-auto sm:flex sm:flex-wrap">
+        <div className="grid grid-cols-2 gap-2 sm:ml-auto sm:flex sm:flex-wrap">
           <button className="btn text-xs sm:text-sm" onClick={() => setStaffModal(true)}><UserPlus size={15} /> Staff</button>
           <button className="btn text-xs sm:text-sm" onClick={() => setLocModal(true)}><Building2 size={15} /> Hubs</button>
           <button className="btn border-warn text-warn text-xs sm:text-sm" onClick={() => setModal(true)}><SlidersHorizontal size={15} /> Adjust</button>
+          <button
+            className="btn border-ok/50 text-ok text-xs sm:text-sm"
+            onClick={() => api.download("/api/auth/export-backup", `kargo-backup-${today()}.json`)}
+            title="Download full organization backup (JSON)"
+          >
+            <Download size={15} /> Backup
+          </button>
         </div>
       </div>
 

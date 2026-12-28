@@ -44,11 +44,18 @@ async def replenishment_alerts(user: CurrentUser = Depends(get_current_user), db
     locs = (await db.table("warehouses").select("id,name,location,location_type").eq("owner_id", oid).execute()).data
     loc_map = {l["id"]: l for l in locs}
     wh_ids = [l["id"] for l in locs if l.get("location_type", "warehouse") == "warehouse"]
+    if not wh_ids:
+        return {"warehouse_alerts": [], "warehouse_reorders": []}
 
     # If user is a warehouse manager, prefer their assigned warehouse as source
-    source_wh_id = str(user.warehouse_id) if user.warehouse_id and str(user.warehouse_id) in wh_ids else (wh_ids[0] if wh_ids else None)
+    source_wh_id = str(user.warehouse_id) if user.warehouse_id and str(user.warehouse_id) in wh_ids else wh_ids[0]
 
-    stock_rows = (await db.table("current_stock").select("warehouse_id,material_id,available_qty,materials(id,sku_code,name,unit,min_stock_alert,hsn_code)").execute()).data
+    stock_rows = (
+        await db.table("current_stock")
+        .select("warehouse_id,material_id,available_qty,materials(id,sku_code,name,unit,min_stock_alert,hsn_code)")
+        .in_("warehouse_id", wh_ids)
+        .execute()
+    ).data
     wh_stock: dict[str, float] = {}
     for r in stock_rows:
         if source_wh_id and r["warehouse_id"] == source_wh_id:

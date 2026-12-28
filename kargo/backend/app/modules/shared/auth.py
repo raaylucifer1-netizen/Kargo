@@ -12,6 +12,7 @@ from email.message import EmailMessage
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from postgrest.exceptions import APIError
 from supabase import AsyncClient
@@ -323,6 +324,32 @@ async def list_security_logs(user: CurrentUser = Depends(require_roles(["owner"]
         ).data
     except APIError:
         return []
+
+
+@router.get("/export-backup")
+async def export_organization_backup(user: CurrentUser = Depends(require_roles(["owner"])), db: AsyncClient = Depends(get_db)):
+    oid = str(user.owner_id or user.id)
+    whs = (await db.table("warehouses").select("*").eq("owner_id", oid).execute()).data
+    wh_ids = [w["id"] for w in whs]
+    staff = (await db.table("profiles").select("id,employee_code,full_name,role,warehouse_id,created_at").eq("owner_id", oid).execute()).data
+    cats = (await db.table("categories").select("*").eq("owner_id", oid).execute()).data
+    mats = (await db.table("materials").select("*").eq("owner_id", oid).execute()).data
+    stock = (await db.table("current_stock").select("*").in_("warehouse_id", wh_ids).execute()).data if wh_ids else []
+    ledger = (await db.table("stock_ledger").select("*").in_("warehouse_id", wh_ids).order("created_at", desc=True).limit(5000).execute()).data if wh_ids else []
+    payload = {
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "owner_id": oid,
+        "warehouses": whs,
+        "staff": staff,
+        "categories": cats,
+        "materials": mats,
+        "current_stock": stock,
+        "stock_ledger": ledger,
+    }
+    return JSONResponse(
+        content=payload,
+        headers={"Content-Disposition": f'attachment; filename="kargo-backup-{datetime.now(timezone.utc).date()}.json"'},
+    )
 
 
 @router.post("/verify-turnstile")

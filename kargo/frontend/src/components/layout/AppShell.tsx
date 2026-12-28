@@ -16,6 +16,9 @@ export default function AppShell({ title, children }: { title: string; children:
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
     const savedTheme = localStorage.getItem("kargo-theme");
     if (savedTheme) document.documentElement.dataset.theme = savedTheme;
 
