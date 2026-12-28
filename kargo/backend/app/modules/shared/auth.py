@@ -21,9 +21,10 @@ from ...core.database import get_db
 from ...core.plans import PAID_TIER_ORDER, TIER_CONFIG, get_owner_subscription, resolve_plan
 from ...core.security import CurrentUser, bearer, decode_token, get_current_user, owner_employee_code_map, require_roles, validate_real_email
 from ...schemas.wms import (
-    InviteAccept, InviteCreate, LocationCreate, OAuthOwnerCompleteInput,
-    OtpSendInput, OtpVerifyInput, OwnerSignup, StaffCreate, StaffDeleteInput,
-    StaffUpdate, SubscriptionUpgradeInput, TurnstileVerifyInput,
+    HandoffCreateInput, HandoffExchangeInput, InviteAccept, InviteCreate,
+    LocationCreate, OAuthOwnerCompleteInput, OtpSendInput, OtpVerifyInput,
+    OwnerSignup, StaffCreate, StaffDeleteInput, StaffUpdate,
+    SubscriptionUpgradeInput, TurnstileVerifyInput,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -233,6 +234,97 @@ async def _provision_owner_workspace(db: AsyncClient, uid: str, full_name: str, 
     return wh
 
 
+async def _log_security_event(
+    db: AsyncClient,
+    owner_id: str,
+    actor_id: str | None,
+    actor_name: str | None,
+    action: str,
+    target_id: str | None = None,
+    target_label: str | None = None,
+    ip_address: str | None = None,
+    metadata: dict | None = None,
+):
+    try:
+        await db.table("security_audit_logs").insert({
+            "owner_id": owner_id,
+            "actor_id": actor_id,
+            "actor_name": actor_name,
+            "action": action,
+            "target_id": target_id,
+            "target_label": target_label,
+            "ip_address": ip_address,
+            "metadata": metadata or {},
+        }).execute()
+    except APIError:
+        pass
+
+
+@router.post("/handoff-create")
+async def create_handoff_code(body: HandoffCreateInput, request: Request, db: AsyncClient = Depends(get_db)):
+    ip = request.client.host if request.client else "unknown"
+    await _enforce_rate_limit(f"handoff_create:{ip}", 30, 600)
+    try:
+        claims = await asyncio.to_thread(decode_token, body.access_token)
+    except Exception:
+        raise HTTPException(401, "Invalid session token")
+    uid = str(claims["sub"])
+    code = f"hf_{secrets.token_urlsafe(24)}"
+    expires = (datetime.now(timezone.utc) + timedelta(seconds=45)).isoformat()
+    try:
+        await db.table("auth_handoff_codes").delete().lt("expires_at", datetime.now(timezone.utc).isoformat()).execute()
+        await db.table("auth_handoff_codes").insert({
+            "code": code,
+            "user_id": uid,
+            "access_token": body.access_token,
+            "refresh_token": body.refresh_token,
+            "expires_at": expires,
+        }).execute()
+    except APIError as e:
+        raise HTTPException(503, f"Handoff store unavailable: {e.message}")
+    return {"code": code}
+
+
+@router.post("/handoff-exchange")
+async def exchange_handoff_code(body: HandoffExchangeInput, request: Request, db: AsyncClient = Depends(get_db)):
+    ip = request.client.host if request.client else "unknown"
+    await _enforce_rate_limit(f"handoff_ex:{ip}", 30, 600)
+    try:
+        rows = (await db.table("auth_handoff_codes").select("*").eq("code", body.code.strip()).limit(1).execute()).data
+    except APIError as e:
+        raise HTTPException(503, f"Handoff store unavailable: {e.message}")
+    if not rows:
+        raise HTTPException(401, "Invalid or expired handoff code")
+    rec = rows[0]
+    if rec.get("used_at"):
+        raise HTTPException(401, "Handoff code has already been used")
+    if datetime.fromisoformat(rec["expires_at"]) < datetime.now(timezone.utc):
+        raise HTTPException(401, "Handoff code expired. Please sign in again.")
+
+    await db.table("auth_handoff_codes").update({"used_at": datetime.now(timezone.utc).isoformat()}).eq("code", rec["code"]).execute()
+    return {
+        "access_token": rec["access_token"],
+        "refresh_token": rec["refresh_token"],
+        "expected_uid": rec["user_id"],
+    }
+
+
+@router.get("/security-logs")
+async def list_security_logs(user: CurrentUser = Depends(require_roles(["owner"])), db: AsyncClient = Depends(get_db)):
+    oid = str(user.owner_id or user.id)
+    try:
+        return (
+            await db.table("security_audit_logs")
+            .select("*")
+            .eq("owner_id", oid)
+            .order("created_at", desc=True)
+            .limit(100)
+            .execute()
+        ).data
+    except APIError:
+        return []
+
+
 @router.post("/verify-turnstile")
 async def verify_turnstile(body: TurnstileVerifyInput, request: Request):
     ip = request.client.host if request.client else "unknown"
@@ -403,7 +495,8 @@ async def get_subscription(user: CurrentUser = Depends(get_current_user), db: As
 
 
 @router.post("/subscription/upgrade")
-async def upgrade_subscription(body: SubscriptionUpgradeInput, user: CurrentUser = Depends(require_roles(["owner"])),
+async def upgrade_subscription(body: SubscriptionUpgradeInput, request: Request,
+                               user: CurrentUser = Depends(require_roles(["owner"])),
                                db: AsyncClient = Depends(get_db)):
     oid = str(user.owner_id or user.id)
     plan = resolve_plan(body.tier)
@@ -420,6 +513,8 @@ async def upgrade_subscription(body: SubscriptionUpgradeInput, user: CurrentUser
         await db.table("owner_subscriptions").upsert(payload).execute()
     except APIError as e:
         raise HTTPException(400, f"Could not update subscription: {e.message}")
+    ip = request.client.host if request.client else None
+    await _log_security_event(db, oid, str(user.id), user.full_name, "PLAN_UPGRADED", target_label=plan["name"], ip_address=ip, metadata={"tier": plan["tier"]})
     return {"message": f"Switched to {plan['name']}", "current": plan}
 
 
@@ -455,7 +550,7 @@ async def list_staff(user: CurrentUser = Depends(require_roles(["owner"])), db: 
 
 
 @router.post("/staff", status_code=201)
-async def create_staff(body: StaffCreate, user: CurrentUser = Depends(require_roles(["owner"])),
+async def create_staff(body: StaffCreate, request: Request, user: CurrentUser = Depends(require_roles(["owner"])),
                        db: AsyncClient = Depends(get_db)):
     await _enforce_role_and_seats(db, user, body.role, check_seat=True)
     oid = str(user.owner_id or user.id)
@@ -487,11 +582,18 @@ async def create_staff(body: StaffCreate, user: CurrentUser = Depends(require_ro
     code_map = await owner_employee_code_map(db, oid)
     data = res.data[0]
     data["employee_code"] = code_map.get(data["id"], data.get("employee_code"))
+    ip = request.client.host if request.client else None
+    await _log_security_event(
+        db, oid, str(user.id), user.full_name, "STAFF_CREATED",
+        target_id=str(uid), target_label=f"{data.get('employee_code') or ''} · {body.full_name} ({body.role})",
+        ip_address=ip, metadata={"role": body.role, "email": email},
+    )
     return data
 
 
 @router.patch("/staff/{user_id}")
-async def update_staff(user_id: UUID, body: StaffUpdate, user: CurrentUser = Depends(require_roles(["owner"])),
+async def update_staff(user_id: UUID, body: StaffUpdate, request: Request,
+                       user: CurrentUser = Depends(require_roles(["owner"])),
                        db: AsyncClient = Depends(get_db)):
     changes = body.model_dump(mode="json", exclude_unset=True)
     oid = str(user.owner_id or user.id)
@@ -508,6 +610,12 @@ async def update_staff(user_id: UUID, body: StaffUpdate, user: CurrentUser = Dep
     res = await db.table("profiles").update(changes).eq("id", str(user_id)).eq("owner_id", oid).execute()
     if not res.data:
         raise HTTPException(404, "Staff member not found")
+    ip = request.client.host if request.client else None
+    await _log_security_event(
+        db, oid, str(user.id), user.full_name, "STAFF_UPDATED",
+        target_id=str(user_id), target_label=res.data[0].get("full_name"),
+        ip_address=ip, metadata=changes,
+    )
     return res.data[0]
 
 
@@ -529,11 +637,13 @@ def _verify_owner_password_sync(email: str, password: str) -> bool:
 @router.delete("/staff/{user_id}")
 async def delete_staff(
     user_id: UUID,
+    request: Request,
     body: StaffDeleteInput = Body(...),
     user: CurrentUser = Depends(require_roles(["owner"])),
     db: AsyncClient = Depends(get_db),
 ):
     oid = str(user.owner_id or user.id)
+    ip = request.client.host if request.client else None
     await _enforce_rate_limit(f"delete_staff:{oid}", 10, 600)
     if str(user_id) == str(user.id):
         raise HTTPException(400, "You cannot delete your own owner account")
@@ -559,10 +669,20 @@ async def delete_staff(
 
     pwd_ok = await asyncio.to_thread(_verify_owner_password_sync, owner_email, body.password)
     if not pwd_ok:
+        await _log_security_event(
+            db, oid, str(user.id), user.full_name, "STAFF_DELETE_FAILED",
+            target_id=str(user_id), target_label=f"{target.get('employee_code') or ''} · {target.get('full_name')}",
+            ip_address=ip, metadata={"reason": "wrong_password"},
+        )
         raise HTTPException(403, "Incorrect owner password")
 
     if body.auth_method == "totp":
         if user.aal != "aal2":
+            await _log_security_event(
+                db, oid, str(user.id), user.full_name, "STAFF_DELETE_FAILED",
+                target_id=str(user_id), target_label=f"{target.get('employee_code') or ''} · {target.get('full_name')}",
+                ip_address=ip, metadata={"reason": "missing_2fa"},
+            )
             raise HTTPException(403, "Authenticator app (2FA) verification is required")
     else:
         code = (body.otp_code or "").strip()
@@ -581,6 +701,11 @@ async def delete_staff(
         if datetime.fromisoformat(rec["expires_at"]) < datetime.now(timezone.utc):
             raise HTTPException(403, "Verification code expired. Request a new code.")
         if rec["otp_hash"] != _hash_otp(owner_email.lower(), code):
+            await _log_security_event(
+                db, oid, str(user.id), user.full_name, "STAFF_DELETE_FAILED",
+                target_id=str(user_id), target_label=f"{target.get('employee_code') or ''} · {target.get('full_name')}",
+                ip_address=ip, metadata={"reason": "wrong_email_otp"},
+            )
             raise HTTPException(403, "Invalid verification code")
         await db.table("email_verifications").delete().eq("email", owner_email.lower()).execute()
 
@@ -613,6 +738,12 @@ async def delete_staff(
     except Exception as e:
         raise HTTPException(400, f"Profile removed, but auth cleanup failed: {e}")
 
+    await _log_security_event(
+        db, oid, str(user.id), user.full_name, "STAFF_DELETED",
+        target_id=str(user_id), target_label=f"{target.get('employee_code') or ''} · {target.get('full_name')}",
+        ip_address=ip, metadata={"auth_method": body.auth_method, "freed_employee_code": target.get("employee_code")},
+    )
+
     return {
         "deleted": True,
         "freed_employee_code": target.get("employee_code"),
@@ -621,7 +752,7 @@ async def delete_staff(
 
 
 @router.post("/invites", status_code=201)
-async def create_invite(body: InviteCreate, user: CurrentUser = Depends(require_roles(["owner"])),
+async def create_invite(body: InviteCreate, request: Request, user: CurrentUser = Depends(require_roles(["owner"])),
                         db: AsyncClient = Depends(get_db)):
     await _enforce_role_and_seats(db, user, body.role, check_seat=True)
     oid = str(user.owner_id or user.id)
@@ -634,6 +765,11 @@ async def create_invite(body: InviteCreate, user: CurrentUser = Depends(require_
         "warehouse_id": str(body.warehouse_id),
         "created_by": str(user.id),
     }).execute()).data[0]
+    ip = request.client.host if request.client else None
+    await _log_security_event(
+        db, oid, str(user.id), user.full_name, "INVITE_CREATED",
+        target_id=inv["id"], target_label=f"Invite ({body.role})", ip_address=ip,
+    )
     return inv
 
 

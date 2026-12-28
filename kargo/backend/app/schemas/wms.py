@@ -160,6 +160,15 @@ class TurnstileVerifyInput(Strict):
     token: str = Field(min_length=1, max_length=4096)
 
 
+class HandoffCreateInput(Strict):
+    access_token: str = Field(min_length=20, max_length=8192)
+    refresh_token: str = Field(min_length=5, max_length=4096)
+
+
+class HandoffExchangeInput(Strict):
+    code: str = Field(min_length=10, max_length=256)
+
+
 class OtpVerifyInput(Strict):
     email: str = Field(min_length=3, max_length=200)
     otp: str = Field(min_length=6, max_length=6)

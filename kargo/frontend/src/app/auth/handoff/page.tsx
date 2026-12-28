@@ -13,15 +13,34 @@ export default function AuthHandoffPage() {
 
     (async () => {
       try {
+        const queryParams = new URLSearchParams(window.location.search);
+        const code = queryParams.get("code");
         const hash = window.location.hash.startsWith("#")
           ? window.location.hash.slice(1)
           : window.location.hash;
         const params = new URLSearchParams(hash);
-        const access_token = params.get("access_token");
-        const refresh_token = params.get("refresh_token");
-        const next = params.get("next") || "/";
+        let access_token = params.get("access_token");
+        let refresh_token = params.get("refresh_token");
+        const next = queryParams.get("next") || params.get("next") || "/";
+        let expectedUid = params.get("expected_uid");
 
-        const expectedUid = params.get("expected_uid");
+        if (code) {
+          const base = process.env.NEXT_PUBLIC_API_URL ?? "";
+          const exRes = await fetch(`${base}/api/auth/handoff-exchange`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ code }),
+          });
+          if (!exRes.ok) {
+            const exBody = await exRes.json().catch(() => ({}));
+            if (!cancelled) setError(exBody.detail || "Sign-in handoff code expired or invalid");
+            return;
+          }
+          const ex = await exRes.json();
+          access_token = ex.access_token;
+          refresh_token = ex.refresh_token;
+          expectedUid = ex.expected_uid;
+        }
 
         if (!access_token || !refresh_token) {
           window.location.replace("/login");

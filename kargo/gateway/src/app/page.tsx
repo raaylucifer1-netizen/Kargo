@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Boxes, Lock, LogIn, Mail, ShieldCheck, UserPlus } from "lucide-react";
+import { ArrowRight, Boxes, KeyRound, Lock, LogIn, Mail, ShieldCheck, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import HoldPasswordInput from "@/components/HoldPasswordInput";
@@ -37,8 +37,79 @@ export default function KargoGatewayPage() {
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileReset, setTurnstileReset] = useState(0);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [mfaStep, setMfaStep] = useState<"none" | "verify" | "enroll">("none");
+  const [mfaFactorId, setMfaFactorId] = useState("");
+  const [mfaQr, setMfaQr] = useState<string | null>(null);
+  const [mfaSecret, setMfaSecret] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaRole, setMfaRole] = useState("owner");
+  const [mfaUid, setMfaUid] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  async function launchPortal(role: string, accessToken: string, refreshToken: string, uid: string) {
+    const target = ROLE_TARGETS[role] || ROLE_TARGETS.owner;
+    try {
+      const res = await fetch("/api/auth/handoff-create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ access_token: accessToken, refresh_token: refreshToken }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.code) {
+          window.location.replace(
+            `${target.origin}/auth/handoff?code=${encodeURIComponent(data.code)}&next=${encodeURIComponent(target.next)}`,
+          );
+          return;
+        }
+      }
+    } catch {
+      // Fall back to hash handoff if handoff store is not yet migrated
+    }
+    const hash = new URLSearchParams({
+      access_token: accessToken,
+      refresh_token: refreshToken,
+      expected_uid: uid,
+      next: target.next,
+    }).toString();
+    window.location.replace(`${target.origin}/auth/handoff#${hash}`);
+  }
+
+  async function handleMfaVerify(e: React.FormEvent) {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(mfaCode.trim())) {
+      setFieldErrors({ mfaCode: "Enter the 6-digit authenticator code" });
+      return;
+    }
+    setFieldErrors({});
+    setBusy(true);
+    setError("");
+    try {
+      const supabase = createClient();
+      const { error: mfaErr } = await supabase.auth.mfa.challengeAndVerify({
+        factorId: mfaFactorId,
+        code: mfaCode.trim(),
+      });
+      if (mfaErr) {
+        setError(mfaErr.message || "Invalid authenticator code");
+        setBusy(false);
+        return;
+      }
+      const { data: sessionData } = await supabase.auth.getSession();
+      const sess = sessionData.session;
+      if (!sess) {
+        setError("Session expired. Please sign in again.");
+        setMfaStep("none");
+        setBusy(false);
+        return;
+      }
+      await launchPortal(mfaRole, sess.access_token, sess.refresh_token, mfaUid || sess.user.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "2FA verification failed");
+      setBusy(false);
+    }
+  }
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -113,15 +184,43 @@ export default function KargoGatewayPage() {
         }
       }
 
-      const target = ROLE_TARGETS[role] || ROLE_TARGETS.owner;
-      const hash = new URLSearchParams({
-        access_token,
-        refresh_token,
-        expected_uid: authData.user.id,
-        next: target.next,
-      }).toString();
+      if (role === "owner" || role === "manager") {
+        const { data: factors } = await supabase.auth.mfa.listFactors();
+        const verified = factors?.totp?.find((f) => f.status === "verified");
+        setMfaRole(role);
+        setMfaUid(authData.user.id);
+        setMfaCode("");
+        if (verified) {
+          setMfaFactorId(verified.id);
+          setMfaQr(null);
+          setMfaSecret(null);
+          setMfaStep("verify");
+          setBusy(false);
+          return;
+        }
+        for (const f of factors?.totp ?? []) {
+          if (f.status !== "verified") {
+            await supabase.auth.mfa.unenroll({ factorId: f.id }).catch(() => {});
+          }
+        }
+        const { data: enrolled, error: enrollErr } = await supabase.auth.mfa.enroll({
+          factorType: "totp",
+          friendlyName: `KARGO ${role.toUpperCase()} (${Date.now()})`,
+        });
+        if (enrollErr || !enrolled) {
+          setError(enrollErr?.message || "Could not initialize mandatory 2FA setup");
+          setBusy(false);
+          return;
+        }
+        setMfaFactorId(enrolled.id);
+        setMfaQr(enrolled.totp.qr_code);
+        setMfaSecret(enrolled.totp.secret);
+        setMfaStep("enroll");
+        setBusy(false);
+        return;
+      }
 
-      window.location.replace(`${target.origin}/auth/handoff#${hash}`);
+      await launchPortal(role, access_token, refresh_token, authData.user.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sign-in failed");
       setBusy(false);
@@ -171,6 +270,84 @@ export default function KargoGatewayPage() {
             </p>
           </div>
 
+          {mfaStep !== "none" ? (
+            <form onSubmit={handleMfaVerify} noValidate className="space-y-4">
+              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs space-y-1">
+                <p className="font-semibold text-emerald-500">
+                  {mfaStep === "enroll" ? "Mandatory 2FA Setup (Owner / Manager)" : "Two-Factor Authentication"}
+                </p>
+                <p style={{ color: "var(--kg-muted)" }}>
+                  {mfaStep === "enroll"
+                    ? "Scan this QR code in Google Authenticator or Authy, then enter the 6-digit code to continue."
+                    : "Enter the 6-digit code from your Authenticator app to launch your portal."}
+                </p>
+              </div>
+
+              {mfaStep === "enroll" && mfaQr && (
+                <div className="rounded-lg border p-3 text-center space-y-2" style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)" }}>
+                  <img src={mfaQr} alt="2FA QR Code" className="mx-auto h-36 w-36 rounded bg-white p-1.5" />
+                  {mfaSecret && (
+                    <p className="font-mono break-all text-[10px]" style={{ color: "var(--kg-muted)" }}>
+                      Secret: {mfaSecret}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>
+                  6-Digit Authenticator Code
+                </span>
+                <div className="relative">
+                  <KeyRound size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-emerald-500" />
+                  <input
+                    maxLength={6}
+                    value={mfaCode}
+                    onChange={(e) => {
+                      setMfaCode(e.target.value);
+                      if (fieldErrors.mfaCode) setFieldErrors((p) => ({ ...p, mfaCode: "" }));
+                    }}
+                    placeholder="000000"
+                    className="w-full rounded-lg border pl-10 pr-3.5 py-2.5 font-mono text-sm tracking-widest focus:border-emerald-500 focus:outline-none"
+                    style={{
+                      backgroundColor: "var(--kg-field)",
+                      borderColor: fieldErrors.mfaCode ? "#ef4444" : "var(--kg-border)",
+                      color: "var(--kg-ink)",
+                    }}
+                  />
+                </div>
+                {fieldErrors.mfaCode && <p className="text-[11px] text-red-500">{fieldErrors.mfaCode}</p>}
+              </label>
+
+              {error && (
+                <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-500">
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full min-h-[48px] rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-medium text-sm flex items-center justify-center gap-2 transition"
+              >
+                <ShieldCheck size={17} />
+                {busy ? "Verifying..." : "Verify & Launch Portal"}
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  await createClient().auth.signOut({ scope: "local" }).catch(() => {});
+                  setMfaStep("none");
+                  setError("");
+                }}
+                className="w-full text-center text-xs underline"
+                style={{ color: "var(--kg-muted)" }}
+              >
+                Back to Sign in
+              </button>
+            </form>
+          ) : (
           <form onSubmit={handleLogin} noValidate className="space-y-4">
             <label className="block space-y-1.5">
               <span className="text-xs font-medium uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>
@@ -263,6 +440,7 @@ export default function KargoGatewayPage() {
               Continue with Google
             </button>
           </form>
+          )}
 
           <div className="mt-6 pt-5 border-t flex flex-col sm:flex-row items-center justify-between gap-3" style={{ borderColor: "var(--kg-border)" }}>
             <span className="text-xs" style={{ color: "var(--kg-muted)" }}>New business owner?</span>

@@ -7,13 +7,14 @@ import DeadStockPanel from "@/components/owner/DeadStockPanel";
 import LocationsModal from "@/components/owner/LocationsModal";
 import OwnerAnalyticsPanel from "@/components/owner/OwnerAnalyticsPanel";
 import OwnerEmployeesPanel from "@/components/owner/OwnerEmployeesPanel";
+import SecurityAuditPanel from "@/components/owner/SecurityAuditPanel";
 import StaffModal from "@/components/owner/StaffModal";
 import StockAdjustmentModal from "@/components/owner/StockAdjustmentModal";
 import LedgerHistoryTable from "@/components/manager/LedgerHistoryTable";
 import TransfersPanel from "@/components/manager/TransfersPanel";
 import { useStock } from "@/lib/useStock";
 
-type Tab = "overview" | "employees" | "transfers" | "audit";
+type Tab = "overview" | "employees" | "transfers" | "audit" | "security";
 
 function Control() {
   const { warehouses: allLocations } = useSession();
@@ -46,6 +47,7 @@ function Control() {
           ["employees", "Warehouse Staff"],
           ["transfers", "Transfers"],
           ["audit", "Activity Log"],
+          ["security", "Security Log"],
         ] as const).map(([key, label]) => (
           <button key={key} className={`btn ${tab === key ? "border-ink" : "text-muted"}`} onClick={() => setTab(key)}>
             {label}
@@ -107,6 +109,7 @@ function Control() {
       )}
       {tab === "transfers" && <TransfersPanel materials={materials} onChanged={reload} />}
       {tab === "audit" && <LedgerHistoryTable materials={materials} warehouseId={warehouseId || undefined} version={version} />}
+      {tab === "security" && <SecurityAuditPanel />}
 
       {locModal && (
         <LocationsModal locations={warehouses} onClose={() => setLocModal(false)} onCreated={() => window.location.reload()} />
