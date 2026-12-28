@@ -22,7 +22,8 @@ from ...core.plans import PAID_TIER_ORDER, TIER_CONFIG, get_owner_subscription, 
 from ...core.security import CurrentUser, bearer, decode_token, get_current_user, owner_employee_code_map, require_roles, validate_real_email
 from ...schemas.wms import (
     InviteAccept, InviteCreate, LocationCreate, OAuthOwnerCompleteInput,
-    OtpSendInput, OtpVerifyInput, OwnerSignup, StaffCreate, StaffDeleteInput, StaffUpdate, SubscriptionUpgradeInput,
+    OtpSendInput, OtpVerifyInput, OwnerSignup, StaffCreate, StaffDeleteInput,
+    StaffUpdate, SubscriptionUpgradeInput, TurnstileVerifyInput,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -30,7 +31,35 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 _RATE_BUCKETS: dict[str, list[float]] = defaultdict(list)
 
 
-def _enforce_rate_limit(key: str, max_calls: int, window_seconds: int = 600):
+def _upstash_incr_sync(key: str, window_seconds: int) -> int | None:
+    s = get_settings()
+    if not s.UPSTASH_REDIS_REST_URL or not s.UPSTASH_REDIS_REST_TOKEN:
+        return None
+    rkey = f"kargo:rl:{key}"
+    url = f"{s.UPSTASH_REDIS_REST_URL.rstrip('/')}/pipeline"
+    payload = json.dumps([["INCR", rkey], ["EXPIRE", rkey, window_seconds, "NX"]]).encode()
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={"Authorization": f"Bearer {s.UPSTASH_REDIS_REST_TOKEN}", "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            data = json.loads(resp.read().decode())
+            if isinstance(data, list) and data and isinstance(data[0], dict) and "result" in data[0]:
+                return int(data[0]["result"])
+    except Exception:
+        return None
+    return None
+
+
+async def _enforce_rate_limit(key: str, max_calls: int, window_seconds: int = 600):
+    redis_count = await asyncio.to_thread(_upstash_incr_sync, key, window_seconds)
+    if redis_count is not None:
+        if redis_count > max_calls:
+            raise HTTPException(429, "Too many requests. Please wait a few minutes before trying again.")
+        return
+
     now = time.monotonic()
     bucket = [t for t in _RATE_BUCKETS[key] if now - t < window_seconds]
     if len(bucket) >= max_calls:
@@ -38,6 +67,28 @@ def _enforce_rate_limit(key: str, max_calls: int, window_seconds: int = 600):
         raise HTTPException(429, "Too many requests. Please wait a few minutes before trying again.")
     bucket.append(now)
     _RATE_BUCKETS[key] = bucket
+
+
+def _verify_turnstile_sync(token: str | None, ip: str | None = None) -> bool:
+    s = get_settings()
+    if not s.TURNSTILE_SECRET_KEY:
+        return True
+    if not token or not token.strip():
+        return False
+    body = {"secret": s.TURNSTILE_SECRET_KEY, "response": token.strip()}
+    if ip:
+        body["remoteip"] = ip
+    req = urllib.request.Request(
+        "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            res = json.loads(resp.read().decode())
+            return bool(res.get("success"))
+    except Exception:
+        return False
 
 
 async def _assert_owner_warehouse(db: AsyncClient, owner_id: str, warehouse_id: UUID | str | None):
@@ -182,12 +233,34 @@ async def _provision_owner_workspace(db: AsyncClient, uid: str, full_name: str, 
     return wh
 
 
+@router.post("/verify-turnstile")
+async def verify_turnstile(body: TurnstileVerifyInput, request: Request):
+    ip = request.client.host if request.client else "unknown"
+    await _enforce_rate_limit(f"turnstile:ip:{ip}", 30, 600)
+    ok = await asyncio.to_thread(_verify_turnstile_sync, body.token, ip)
+    if not ok:
+        raise HTTPException(403, "Security verification failed. Please complete the check and try again.")
+    return {"verified": True}
+
+
 @router.post("/send-otp")
 async def send_otp(body: OtpSendInput, request: Request, db: AsyncClient = Depends(get_db)):
     email = validate_real_email(body.email)
     ip = request.client.host if request.client else "unknown"
-    _enforce_rate_limit(f"otp:email:{email}", 5, 600)
-    _enforce_rate_limit(f"otp:ip:{ip}", 15, 600)
+    has_valid_auth = False
+    auth_hdr = request.headers.get("authorization", "")
+    if auth_hdr.lower().startswith("bearer "):
+        try:
+            await asyncio.to_thread(decode_token, auth_hdr.split(" ", 1)[1].strip())
+            has_valid_auth = True
+        except Exception:
+            has_valid_auth = False
+    if not has_valid_auth:
+        ok = await asyncio.to_thread(_verify_turnstile_sync, body.turnstile_token, ip)
+        if not ok:
+            raise HTTPException(403, "Security verification failed. Please complete the Turnstile check.")
+    await _enforce_rate_limit(f"otp:email:{email}", 5, 600)
+    await _enforce_rate_limit(f"otp:ip:{ip}", 15, 600)
     otp = f"{secrets.randbelow(900000) + 100000}"
     expires = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
     try:
@@ -224,7 +297,9 @@ async def verify_otp(body: OtpVerifyInput, db: AsyncClient = Depends(get_db)):
 
 
 @router.post("/signup-owner", status_code=201)
-async def signup_owner(body: OwnerSignup, db: AsyncClient = Depends(get_db)):
+async def signup_owner(body: OwnerSignup, request: Request, db: AsyncClient = Depends(get_db)):
+    ip = request.client.host if request.client else "unknown"
+    await _enforce_rate_limit(f"signup:ip:{ip}", 10, 600)
     email = validate_real_email(body.email)
     ver = (await db.table("email_verifications").select("*").eq("email", email).limit(1).execute()).data
     if not ver:
@@ -459,7 +534,7 @@ async def delete_staff(
     db: AsyncClient = Depends(get_db),
 ):
     oid = str(user.owner_id or user.id)
-    _enforce_rate_limit(f"delete_staff:{oid}", 10, 600)
+    await _enforce_rate_limit(f"delete_staff:{oid}", 10, 600)
     if str(user_id) == str(user.id):
         raise HTTPException(400, "You cannot delete your own owner account")
 

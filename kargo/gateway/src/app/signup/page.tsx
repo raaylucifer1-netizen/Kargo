@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import HoldPasswordInput from "@/components/HoldPasswordInput";
 import ThemeToggle from "@/components/ThemeToggle";
+import TurnstileWidget, { TURNSTILE_ENABLED } from "@/components/TurnstileWidget";
 import { createClient } from "@/lib/supabase/client";
 
 export default function KargoSignupPage() {
@@ -15,6 +16,8 @@ export default function KargoSignupPage() {
   const [businessName, setBusinessName] = useState("");
   const [location, setLocation] = useState("");
   const [otp, setOtp] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileReset, setTurnstileReset] = useState(0);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [done, setDone] = useState("");
   const [error, setError] = useState("");
@@ -46,6 +49,7 @@ export default function KargoSignupPage() {
     }
     if (!businessName.trim()) nextErrors.businessName = "Warehouse name is required";
     if (!location.trim()) nextErrors.location = "City is required";
+    if (TURNSTILE_ENABLED && !turnstileToken) nextErrors.turnstile = "Please complete the security check";
 
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
@@ -59,10 +63,13 @@ export default function KargoSignupPage() {
       const res = await fetch("/api/auth/send-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, turnstile_token: turnstileToken || undefined }),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.detail || body.message || `Request failed (${res.status})`);
+      if (!res.ok) {
+        setTurnstileReset((n) => n + 1);
+        throw new Error(body.detail || body.message || `Request failed (${res.status})`);
+      }
       setStep("otp");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send verification code");
@@ -218,6 +225,17 @@ export default function KargoSignupPage() {
                     />
                     {fieldErrors.location && <p className="text-[11px] text-red-500">{fieldErrors.location}</p>}
                   </label>
+                </div>
+
+                <div className="space-y-1">
+                  <TurnstileWidget
+                    resetKey={turnstileReset}
+                    onToken={(t) => {
+                      setTurnstileToken(t);
+                      if (t && fieldErrors.turnstile) setFieldErrors((p) => ({ ...p, turnstile: "" }));
+                    }}
+                  />
+                  {fieldErrors.turnstile && <p className="text-[11px] text-red-500">{fieldErrors.turnstile}</p>}
                 </div>
 
                 {error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-500">{error}</p>}

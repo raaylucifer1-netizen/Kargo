@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import HoldPasswordInput from "@/components/HoldPasswordInput";
 import ThemeToggle from "@/components/ThemeToggle";
+import TurnstileWidget, { TURNSTILE_ENABLED } from "@/components/TurnstileWidget";
 import { createClient } from "@/lib/supabase/client";
 
 const ROLE_TARGETS: Record<string, { origin: string; next: string }> = {
@@ -33,6 +34,8 @@ const ROLE_TARGETS: Record<string, { origin: string; next: string }> = {
 export default function KargoGatewayPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileReset, setTurnstileReset] = useState(0);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -48,6 +51,9 @@ export default function KargoGatewayPage() {
     if (!password) {
       nextErrors.password = "Password is required";
     }
+    if (TURNSTILE_ENABLED && !turnstileToken) {
+      nextErrors.turnstile = "Please complete the security check";
+    }
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
       return;
@@ -58,6 +64,20 @@ export default function KargoGatewayPage() {
     setError("");
 
     try {
+      if (TURNSTILE_ENABLED) {
+        const tsRes = await fetch("/api/auth/verify-turnstile", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token: turnstileToken }),
+        });
+        if (!tsRes.ok) {
+          const tsBody = await tsRes.json().catch(() => ({}));
+          setTurnstileReset((n) => n + 1);
+          setError(tsBody.detail || "Security verification failed. Please try again.");
+          setBusy(false);
+          return;
+        }
+      }
       const supabase = createClient();
       await supabase.auth.signOut({ scope: "local" }).catch(() => {});
       const { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
@@ -197,6 +217,17 @@ export default function KargoGatewayPage() {
               />
               {fieldErrors.password && <p className="text-[11px] text-red-500">{fieldErrors.password}</p>}
             </label>
+
+            <div className="space-y-1">
+              <TurnstileWidget
+                resetKey={turnstileReset}
+                onToken={(t) => {
+                  setTurnstileToken(t);
+                  if (t && fieldErrors.turnstile) setFieldErrors((prev) => ({ ...prev, turnstile: "" }));
+                }}
+              />
+              {fieldErrors.turnstile && <p className="text-[11px] text-red-500">{fieldErrors.turnstile}</p>}
+            </div>
 
             {error && (
               <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-500">

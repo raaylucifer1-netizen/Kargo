@@ -153,6 +153,11 @@ class StaffDeleteInput(Strict):
 
 class OtpSendInput(Strict):
     email: str = Field(min_length=3, max_length=200)
+    turnstile_token: str | None = Field(None, max_length=4096)
+
+
+class TurnstileVerifyInput(Strict):
+    token: str = Field(min_length=1, max_length=4096)
 
 
 class OtpVerifyInput(Strict):
