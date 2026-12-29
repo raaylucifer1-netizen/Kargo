@@ -1,0 +1,421 @@
+"use client";
+import { Crown, KeyRound, Lock, LogOut, RefreshCw, ShieldCheck, Unlock, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import ThemeToggle from "@/components/layout/ThemeToggle";
+import HoldPasswordInput from "@/components/ui/HoldPasswordInput";
+import KargoLogo from "@/components/ui/KargoLogo";
+import KpiCard from "@/components/ui/KpiCard";
+import { api, qty, stamp } from "@/lib/api";
+import { createClient } from "@/lib/supabase/client";
+import type { Profile, SubscriptionTier } from "@/types/wms";
+
+const VAULT_KEY = "kargo.admin.vault.v1";
+
+interface OwnerSummary {
+  owner_id: string;
+  full_name: string;
+  email: string | null;
+  business_name: string;
+  city: string;
+  staff_count: number;
+  warehouse_count: number;
+  tier: SubscriptionTier;
+  tier_name: string;
+  billing_cycle: "monthly" | "annual" | "quarterly_annual";
+  status: string;
+  installment_stage: number;
+  amount_paid_inr: number;
+  amount_remaining_inr: number;
+  next_due_at: string | null;
+  current_period_end: string | null;
+  created_at: string | null;
+  last_sign_in_at: string | null;
+}
+
+interface AdminOverview {
+  owners: OwnerSummary[];
+  totals: {
+    total_owners: number;
+    total_staff_seats: number;
+    total_collected_inr: number;
+    total_remaining_inr: number;
+  };
+  tiers: {
+    tier: SubscriptionTier;
+    name: string;
+    price_monthly: number;
+    price_annual: number;
+    quarterly: { q1: number; q2: number; q3: number; q4: number; annual_total: number };
+  }[];
+}
+
+async function adminFetch<T>(path: string, vaultToken: string, init: RequestInit = {}): Promise<T> {
+  const { data } = await createClient().auth.getSession();
+  const base = process.env.NEXT_PUBLIC_API_URL ?? "";
+  const res = await fetch(`${base}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${data.session?.access_token ?? ""}`,
+      ...(vaultToken ? { "X-Admin-Vault-Token": vaultToken } : {}),
+    },
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.detail || `Request failed (${res.status})`);
+  }
+  return res.json();
+}
+
+export default function SuperAdminPage() {
+  const [me, setMe] = useState<Profile | null>(null);
+  const [vaultInit, setVaultInit] = useState<boolean | null>(null);
+  const [vaultToken, setVaultToken] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [search, setSearch] = useState("");
+  const [grantTarget, setGrantTarget] = useState<OwnerSummary | null>(null);
+  const [grantTier, setGrantTier] = useState<SubscriptionTier>("tier_4");
+  const [grantCycle, setGrantCycle] = useState<"monthly" | "annual" | "quarterly_annual">("monthly");
+  const [grantStatus, setGrantStatus] = useState<"active" | "trialing" | "suspended">("active");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+
+  const loadVaultAndData = useCallback(async (tok: string) => {
+    const st = await adminFetch<{ initialized: boolean; unlocked: boolean; username_hint?: string }>("/api/admin/vault/status", tok);
+    setVaultInit(st.initialized);
+    if (st.username_hint && !username) setUsername(st.username_hint);
+    if (st.unlocked && tok) {
+      const data = await adminFetch<AdminOverview>("/api/admin/owners", tok);
+      setOverview(data);
+    } else {
+      setOverview(null);
+      if (!st.unlocked) sessionStorage.removeItem(VAULT_KEY);
+    }
+  }, [username]);
+
+  useEffect(() => {
+    const savedTheme = localStorage.getItem("kargo-theme");
+    if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+
+    const storedTok = sessionStorage.getItem(VAULT_KEY) || "";
+    setVaultToken(storedTok);
+    api
+      .get<Profile>("/api/auth/me")
+      .then((p) => {
+        setMe(p);
+        if (p.role === "super_admin") {
+          loadVaultAndData(storedTok).catch((e) => setError(e.message));
+        }
+      })
+      .catch((e) => setError(e.message));
+  }, [loadVaultAndData]);
+
+  async function submitVault(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    if (!vaultInit && password !== confirmPassword) {
+      setError("Vault passwords do not match");
+      return;
+    }
+    setBusy(true);
+    try {
+      const path = vaultInit ? "/api/admin/vault/unlock" : "/api/admin/vault/setup";
+      const res = await adminFetch<{ vault_token: string }>(path, "", {
+        method: "POST",
+        body: JSON.stringify(
+          vaultInit
+            ? { username, password }
+            : { username, password, confirm_password: confirmPassword },
+        ),
+      });
+      sessionStorage.setItem(VAULT_KEY, res.vault_token);
+      setVaultToken(res.vault_token);
+      setPassword("");
+      setConfirmPassword("");
+      await loadVaultAndData(res.vault_token);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
+  }
+
+  async function submitGrant(e: React.FormEvent) {
+    e.preventDefault();
+    if (!grantTarget) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await adminFetch<{ message: string }>(`/api/admin/owners/${grantTarget.owner_id}/grant-plan`, vaultToken, {
+        method: "POST",
+        body: JSON.stringify({
+          tier: grantTier,
+          billing_cycle: grantCycle,
+          status: grantStatus,
+          reset_trial: grantTier === "free_trial",
+        }),
+      });
+      setNotice(res.message);
+      setGrantTarget(null);
+      await loadVaultAndData(vaultToken);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
+  }
+
+  async function signOut() {
+    sessionStorage.removeItem(VAULT_KEY);
+    localStorage.removeItem("wos.session.v1");
+    await createClient().auth.signOut({ scope: "local" }).catch(() => {});
+    if (window.location.hostname === "localhost") window.location.assign("/login");
+    else window.location.assign("https://kargospartans.vercel.app/?logout=1");
+  }
+
+  if (me && me.role !== "super_admin") {
+    return (
+      <main className="grid min-h-screen place-items-center p-4">
+        <div className="panel max-w-md p-6 text-center space-y-3">
+          <Lock size={28} className="mx-auto text-crit" />
+          <h1 className="text-lg font-bold">Super-Admin Access Only</h1>
+          <p className="text-xs text-muted">This portal is restricted to authorized KARGO Super-Admin accounts.</p>
+          <button type="button" onClick={signOut} className="btn border-crit/50 text-crit">Sign Out</button>
+        </div>
+      </main>
+    );
+  }
+
+  if (!me || vaultInit === null) {
+    return (
+      <main className="grid min-h-screen place-items-center p-4 text-xs font-mono text-ok">
+        Verifying KARGO Super-Admin session...
+      </main>
+    );
+  }
+
+  if (!overview) {
+    return (
+      <main className="grid min-h-screen place-items-center p-4">
+        <form onSubmit={submitVault} className="panel w-full max-w-sm space-y-4 p-6">
+          <div className="flex flex-col items-center text-center space-y-1.5">
+            <KargoLogo size={42} />
+            <h1 className="font-mono text-lg font-bold tracking-wider">KARGO ADMIN VAULT</h1>
+            <p className="text-xs text-muted">
+              {vaultInit
+                ? "Layer 2 Security: Enter your Admin Vault username and password."
+                : "First-time setup: Choose your private Admin Vault username & password."}
+            </p>
+          </div>
+
+          <label className="block">
+            <span className="label">Vault Username</span>
+            <input className="input" required minLength={3} value={username} onChange={(e) => setUsername(e.target.value)} />
+          </label>
+          <label className="block">
+            <span className="label">Vault Password</span>
+            <HoldPasswordInput required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          {!vaultInit && (
+            <label className="block">
+              <span className="label">Confirm Vault Password</span>
+              <HoldPasswordInput required minLength={6} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+            </label>
+          )}
+
+          {error && <p role="alert" className="text-xs text-crit">{error}</p>}
+
+          <button type="submit" disabled={busy} className="w-full min-h-[44px] rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-sm flex items-center justify-center gap-2 transition">
+            {vaultInit ? <Unlock size={16} /> : <KeyRound size={16} />}
+            {busy ? "Verifying..." : vaultInit ? "Unlock Admin Panel" : "Save & Unlock Vault"}
+          </button>
+
+          <button type="button" onClick={signOut} className="w-full text-center text-xs text-muted underline">
+            Sign out of {me.email ?? "account"}
+          </button>
+        </form>
+      </main>
+    );
+  }
+
+  const shown = overview.owners.filter((o) =>
+    !search || `${o.full_name} ${o.email ?? ""} ${o.business_name} ${o.city}`.toLowerCase().includes(search.toLowerCase()),
+  );
+
+  return (
+    <div className="min-h-screen bg-canvas">
+      <header className="sticky top-0 z-20 flex h-14 items-center gap-2.5 border-b border-line bg-panel/95 px-3 sm:px-5 backdrop-blur">
+        <KargoLogo size={26} />
+        <span className="font-mono text-sm font-bold tracking-wider">KARGO</span>
+        <span className="rounded border border-ok/40 bg-ok/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-ok">
+          SUPER-ADMIN
+        </span>
+        <span className="hidden md:inline-flex items-center gap-1 rounded border border-line bg-field px-2 py-0.5 text-[10px] text-muted">
+          <ShieldCheck size={12} className="text-ok" /> Privacy Lock: Owner &amp; Counts Only
+        </span>
+
+        <div className="ml-auto flex items-center gap-1.5">
+          <button
+            type="button"
+            className="btn min-h-[34px] px-2.5 text-xs"
+            onClick={() => loadVaultAndData(vaultToken)}
+          >
+            <RefreshCw size={13} /> Refresh
+          </button>
+          <button
+            type="button"
+            className="btn min-h-[34px] px-2.5 text-xs text-warn border-warn/40"
+            onClick={() => { sessionStorage.removeItem(VAULT_KEY); setVaultToken(""); setOverview(null); }}
+          >
+            <Lock size={13} /> Lock
+          </button>
+          <ThemeToggle />
+          <button type="button" onClick={signOut} className="btn min-h-[34px] px-2.5 text-xs text-crit border-crit/40">
+            <LogOut size={13} />
+          </button>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl space-y-4 p-3 sm:p-5">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+          <KpiCard label="Registered Owners" value={overview.totals.total_owners} tone="text-ok" />
+          <KpiCard label="Client Staff (Count Only)" value={overview.totals.total_staff_seats} />
+          <KpiCard label="Collected Revenue" value={`₹${qty(overview.totals.total_collected_inr)}`} tone="text-ok" spark />
+          <KpiCard label="Pending Quarterly Dues" value={`₹${qty(overview.totals.total_remaining_inr)}`} tone="text-warn" />
+        </div>
+
+        <section className="panel p-3 text-xs flex flex-wrap items-center justify-between gap-2 border-ok/30">
+          <span className="font-semibold text-ok">Front-Loaded Annual Quarterly Schedule (100% by Q3):</span>
+          <span className="num text-muted">Q1 (Day 0): 40% &middot; Q2 (Day 90): 35% &middot; Q3 (Day 180): 25% &middot; Q4 (Day 270+): ₹0</span>
+        </section>
+
+        {notice && <p className="panel border-ok/40 p-3 text-xs text-ok">{notice}</p>}
+        {error && <p role="alert" className="panel border-crit/40 p-3 text-xs text-crit">{error}</p>}
+
+        <section className="panel space-y-3 p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-bold">Registered Business Owners</h2>
+            <input
+              className="input sm:ml-auto max-w-xs"
+              placeholder="Search owner, email, city..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr>
+                  {["Owner & Email", "Business / City", "Staff Count", "Warehouses", "Plan & Cycle", "Paid / Remaining", "Actions"].map((h) => (
+                    <th key={h} className="th">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((o) => (
+                  <tr key={o.owner_id} className="hover:bg-field">
+                    <td className="td">
+                      <p className="font-semibold">{o.full_name}</p>
+                      <p className="num text-xs text-muted">{o.email ?? "—"}</p>
+                    </td>
+                    <td className="td text-xs">
+                      <p>{o.business_name}</p>
+                      <p className="text-muted">{o.city}</p>
+                    </td>
+                    <td className="td num font-bold text-ok">{o.staff_count}</td>
+                    <td className="td num">{o.warehouse_count}</td>
+                    <td className="td text-xs">
+                      <span className="num rounded border border-ok/40 bg-ok/10 px-1.5 py-0.5 text-[10px] font-semibold text-ok uppercase">
+                        {o.tier_name}
+                      </span>
+                      <p className="mt-0.5 text-[11px] uppercase text-muted">
+                        {o.billing_cycle.replace("_", " ")} · {o.status}
+                      </p>
+                    </td>
+                    <td className="td num text-xs">
+                      <p className="text-ok">Paid: ₹{qty(o.amount_paid_inr)}</p>
+                      <p className={o.amount_remaining_inr > 0 ? "text-warn" : "text-muted"}>
+                        Due: ₹{qty(o.amount_remaining_inr)}
+                      </p>
+                      {o.next_due_at && <p className="text-[10px] text-muted">Next: {stamp(o.next_due_at)}</p>}
+                    </td>
+                    <td className="td">
+                      <button
+                        type="button"
+                        className="btn min-h-[32px] border-ok/50 px-2.5 text-xs text-ok"
+                        onClick={() => {
+                          setGrantTarget(o);
+                          setGrantTier(o.tier);
+                          setGrantCycle(o.billing_cycle);
+                          setGrantStatus((o.status as "active" | "trialing" | "suspended") || "active");
+                        }}
+                      >
+                        <Crown size={13} /> Grant Plan
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!shown.length && <p className="p-3 text-xs text-muted">No owners found.</p>}
+          </div>
+        </section>
+      </main>
+
+      {grantTarget && (
+        <div className="fixed inset-0 z-30 grid place-items-center bg-black/70 p-4">
+          <form onSubmit={submitGrant} className="panel w-full max-w-md space-y-4 p-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="font-bold flex items-center gap-2"><Crown size={16} className="text-ok" /> Grant / Test Subscription</h3>
+                <p className="text-xs text-muted">{grantTarget.full_name} · {grantTarget.email}</p>
+              </div>
+              <button type="button" className="btn px-2.5" onClick={() => setGrantTarget(null)}><X size={15} /></button>
+            </div>
+
+            <label className="block">
+              <span className="label">Subscription Tier</span>
+              <select className="input" value={grantTier} onChange={(e) => setGrantTier(e.target.value as SubscriptionTier)}>
+                <option value="free_trial">Free Trial (3 Uses)</option>
+                <option value="tier_1">Tier 1 — Micro / Starter</option>
+                <option value="tier_2">Tier 2 — Growth Warehouse</option>
+                <option value="tier_3">Tier 3 — Operations Pro</option>
+                <option value="tier_4">Tier 4 — Enterprise Suite</option>
+              </select>
+            </label>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="label">Billing Cycle</span>
+                <select className="input" value={grantCycle} onChange={(e) => setGrantCycle(e.target.value as "monthly" | "annual" | "quarterly_annual")}>
+                  <option value="monthly">Monthly</option>
+                  <option value="quarterly_annual">Quarterly (40/35/25)</option>
+                  <option value="annual">Annual (One-Time)</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="label">Account Status</span>
+                <select className="input" value={grantStatus} onChange={(e) => setGrantStatus(e.target.value as "active" | "trialing" | "suspended")}>
+                  <option value="active">Active</option>
+                  <option value="trialing">Trialing</option>
+                  <option value="suspended">Suspended</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="flex gap-2 pt-1">
+              <button type="button" className="btn flex-1" onClick={() => setGrantTarget(null)}>Cancel</button>
+              <button type="submit" disabled={busy} className="btn flex-1 border-ok bg-ok/15 text-ok">
+                {busy ? "Saving..." : "Apply Plan"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

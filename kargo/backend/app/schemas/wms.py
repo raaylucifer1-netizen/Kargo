@@ -208,7 +208,31 @@ class SubscriptionUpgradeInput(Strict):
 
 class PaymentOrderCreateInput(Strict):
     tier: Literal["tier_1", "tier_2", "tier_3", "tier_4"]
-    billing_cycle: Literal["monthly", "annual"] = "monthly"
+    billing_cycle: Literal["monthly", "annual", "quarterly_annual"] = "monthly"
+
+
+class AdminVaultSetupInput(Strict):
+    username: str = Field(min_length=3, max_length=64)
+    password: str = Field(min_length=6, max_length=128)
+    confirm_password: str = Field(min_length=6, max_length=128)
+
+    @model_validator(mode="after")
+    def passwords_match(self):
+        if self.password != self.confirm_password:
+            raise ValueError("Vault passwords do not match")
+        return self
+
+
+class AdminVaultUnlockInput(Strict):
+    username: str = Field(min_length=3, max_length=64)
+    password: str = Field(min_length=6, max_length=128)
+
+
+class AdminGrantPlanInput(Strict):
+    tier: Literal["free_trial", "tier_1", "tier_2", "tier_3", "tier_4"]
+    billing_cycle: Literal["monthly", "annual", "quarterly_annual"] = "monthly"
+    status: Literal["active", "trialing", "suspended"] = "active"
+    reset_trial: bool = False
 
 
 class PaymentVerifyInput(Strict):

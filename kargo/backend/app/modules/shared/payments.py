@@ -14,7 +14,7 @@ from supabase import AsyncClient
 
 from ...core.config import get_settings
 from ...core.database import get_db
-from ...core.plans import resolve_plan
+from ...core.plans import quarterly_breakdown, resolve_plan
 from ...core.security import CurrentUser, require_roles
 from ...schemas.wms import PaymentOrderCreateInput, PaymentVerifyInput
 
@@ -39,7 +39,19 @@ async def create_payment_order(body: PaymentOrderCreateInput,
                                db: AsyncClient = Depends(get_db)):
     oid = str(user.owner_id or user.id)
     plan = resolve_plan(body.tier)
-    amount_inr = plan["price_annual"] if body.billing_cycle == "annual" else plan["price_monthly"]
+    if body.billing_cycle == "annual":
+        amount_inr = plan["price_annual"]
+    elif body.billing_cycle == "quarterly_annual":
+        sub_res = (await db.table("owner_subscriptions").select("tier,billing_cycle,installment_stage,amount_remaining_inr").eq("owner_id", oid).limit(1).execute()).data
+        cur = sub_res[0] if sub_res else {}
+        qb = quarterly_breakdown(plan["price_annual"])
+        if cur.get("tier") == body.tier and cur.get("billing_cycle") == "quarterly_annual" and float(cur.get("amount_remaining_inr") or 0) > 0:
+            stage = int(cur.get("installment_stage") or 1)
+            amount_inr = qb["q2"] if stage == 1 else qb["q3"]
+        else:
+            amount_inr = qb["q1"]
+    else:
+        amount_inr = plan["price_monthly"]
     amount_paise = int(amount_inr) * 100
     receipt = f"kargo_{oid[:8]}_{uuid4().hex[:8]}"
 
@@ -117,9 +129,35 @@ async def verify_payment(body: PaymentVerifyInput,
         pay_id = body.payment_id or f"test_pay_{uuid4().hex[:12]}"
 
     now = datetime.now(timezone.utc)
-    days = 365 if order["billing_cycle"] == "annual" else 30
-    period_end = (now + timedelta(days=days)).isoformat()
     plan = resolve_plan(order["tier"])
+    paid_inr = round(float(order["amount_paise"]) / 100.0, 2)
+
+    if order["billing_cycle"] == "quarterly_annual":
+        qb = quarterly_breakdown(plan["price_annual"])
+        sub_res = (await db.table("owner_subscriptions").select("*").eq("owner_id", oid).limit(1).execute()).data
+        cur = sub_res[0] if sub_res else {}
+        if cur.get("tier") == order["tier"] and cur.get("billing_cycle") == "quarterly_annual" and float(cur.get("amount_remaining_inr") or 0) > 0:
+            prev_paid = float(cur.get("amount_paid_inr") or 0)
+            prev_stage = int(cur.get("installment_stage") or 1)
+            next_stage = min(3, prev_stage + 1)
+            total_paid = round(prev_paid + paid_inr, 2)
+            remaining = round(max(0.0, float(qb["annual_total"]) - total_paid), 2)
+            days = 90 if remaining > 0 else 185
+            next_due = (now + timedelta(days=90)).isoformat() if remaining > 0 else None
+            period_end = (now + timedelta(days=days)).isoformat()
+        else:
+            next_stage = 1
+            total_paid = paid_inr
+            remaining = round(max(0.0, float(qb["annual_total"]) - total_paid), 2)
+            next_due = (now + timedelta(days=90)).isoformat()
+            period_end = (now + timedelta(days=90)).isoformat()
+    else:
+        days = 365 if order["billing_cycle"] == "annual" else 30
+        period_end = (now + timedelta(days=days)).isoformat()
+        next_stage = 1
+        total_paid = paid_inr
+        remaining = 0.0
+        next_due = None
 
     await db.table("payment_orders").update({
         "status": "paid",
@@ -131,6 +169,11 @@ async def verify_payment(body: PaymentVerifyInput,
         "owner_id": oid,
         "tier": plan["tier"],
         "status": "active",
+        "billing_cycle": order["billing_cycle"],
+        "installment_stage": next_stage,
+        "amount_paid_inr": total_paid,
+        "amount_remaining_inr": remaining,
+        "next_due_at": next_due,
         "seat_limit": plan["seat_limit"],
         "warehouse_limit": plan["warehouse_limit"],
         "labels_daily_limit": plan["labels_daily_limit"],

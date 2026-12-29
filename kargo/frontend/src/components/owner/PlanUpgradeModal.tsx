@@ -31,7 +31,11 @@ interface OrderRes {
   currency: string;
   tier: string;
   tier_name: string;
-  billing_cycle: "monthly" | "annual";
+  billing_cycle: "monthly" | "annual" | "quarterly_annual";
+}
+
+function q1Amount(annual: number) {
+  return Math.round(annual * 0.4);
 }
 
 const HIGHLIGHTS: Record<Exclude<SubscriptionTier, "free_trial">, string[]> = {
@@ -49,7 +53,7 @@ declare global {
 
 export default function PlanUpgradeModal({ onClose }: { onClose: () => void }) {
   const [data, setData] = useState<SubInfo | null>(null);
-  const [cycle, setCycle] = useState<"monthly" | "annual">("monthly");
+  const [cycle, setCycle] = useState<"monthly" | "annual" | "quarterly_annual">("monthly");
   const [busyTier, setBusyTier] = useState<string | null>(null);
   const [sandboxOrder, setSandboxOrder] = useState<OrderRes | null>(null);
   const [error, setError] = useState("");
@@ -134,9 +138,10 @@ export default function PlanUpgradeModal({ onClose }: { onClose: () => void }) {
               </p>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button type="button" onClick={() => setCycle("monthly")} className={`btn min-h-[32px] px-2.5 text-xs ${cycle === "monthly" ? "border-ok text-ok" : "text-muted"}`}>Monthly</button>
-            <button type="button" onClick={() => setCycle("annual")} className={`btn min-h-[32px] px-2.5 text-xs ${cycle === "annual" ? "border-ok text-ok" : "text-muted"}`}>Annual (2 mo free)</button>
+            <button type="button" onClick={() => setCycle("quarterly_annual")} className={`btn min-h-[32px] px-2.5 text-xs ${cycle === "quarterly_annual" ? "border-ok text-ok" : "text-muted"}`}>Quarterly (40/35/25)</button>
+            <button type="button" onClick={() => setCycle("annual")} className={`btn min-h-[32px] px-2.5 text-xs ${cycle === "annual" ? "border-ok text-ok" : "text-muted"}`}>Annual</button>
             <button type="button" className="btn px-2.5" onClick={onClose} aria-label="Close"><X size={16} /></button>
           </div>
         </div>
@@ -166,7 +171,7 @@ export default function PlanUpgradeModal({ onClose }: { onClose: () => void }) {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {data.tiers.map((t) => {
               const isCurrent = t.tier === data.current.tier;
-              const price = cycle === "annual" ? t.price_annual : t.price_monthly;
+              const price = cycle === "annual" ? t.price_annual : cycle === "quarterly_annual" ? q1Amount(t.price_annual) : t.price_monthly;
               return (
                 <div key={t.tier} className={`rounded-xl border p-4 flex flex-col justify-between space-y-3 ${isCurrent ? "border-ok bg-field" : "border-line bg-panel"}`}>
                   <div className="space-y-2">
@@ -175,7 +180,17 @@ export default function PlanUpgradeModal({ onClose }: { onClose: () => void }) {
                       {isCurrent && <span className="rounded bg-ok/20 px-1.5 py-0.5 text-[10px] font-bold text-ok">ACTIVE</span>}
                     </div>
                     <h3 className="font-bold">{t.name}</h3>
-                    <p className="num text-xl font-bold">₹{price.toLocaleString("en-IN")}<span className="text-xs font-normal text-muted">/{cycle === "annual" ? "yr" : "mo"}</span></p>
+                    <p className="num text-xl font-bold">
+                      ₹{price.toLocaleString("en-IN")}
+                      <span className="text-xs font-normal text-muted">
+                        /{cycle === "annual" ? "yr" : cycle === "quarterly_annual" ? "Q1 (40%)" : "mo"}
+                      </span>
+                    </p>
+                    {cycle === "quarterly_annual" && (
+                      <p className="num text-[10px] text-muted">
+                        Q2: ₹{Math.round(t.price_annual * 0.35).toLocaleString("en-IN")} · Q3: ₹{(t.price_annual - q1Amount(t.price_annual) - Math.round(t.price_annual * 0.35)).toLocaleString("en-IN")} · Q4: ₹0
+                      </p>
+                    )}
                     <ul className="space-y-1.5 pt-2 text-xs text-muted">
                       {HIGHLIGHTS[t.tier].map((h) => (
                         <li key={h} className="flex items-start gap-1.5">

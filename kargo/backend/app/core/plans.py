@@ -4,6 +4,15 @@ from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
 PAID_TIER_ORDER = ("tier_1", "tier_2", "tier_3", "tier_4")
+QUARTERLY_SPLITS = (0.40, 0.35, 0.25)  # Q1: 40% (Day 0), Q2: 35% (Day 90), Q3: 25% (Day 180), Q4: 0%
+
+
+def quarterly_breakdown(annual_price: int | float) -> dict[str, int]:
+    total = int(round(annual_price))
+    q1 = int(round(total * QUARTERLY_SPLITS[0]))
+    q2 = int(round(total * QUARTERLY_SPLITS[1]))
+    q3 = max(0, total - q1 - q2)
+    return {"q1": q1, "q2": q2, "q3": q3, "q4": 0, "annual_total": total}
 
 TIER_CONFIG: dict[str, dict[str, Any]] = {
     "free_trial": {

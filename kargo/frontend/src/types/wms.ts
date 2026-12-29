@@ -1,10 +1,10 @@
-export type Role = "gate" | "supervisor" | "manager" | "owner" | "cashier";
+export type Role = "gate" | "supervisor" | "manager" | "owner" | "cashier" | "super_admin";
 export type TxnType = "IN" | "OUT" | "DAMAGE" | "ADJUSTMENT" | "TRANSFER_OUT" | "TRANSFER_IN" | "SALE";
 export type LocationType = "warehouse" | "store";
 export type PaymentMode = "CASH" | "UPI" | "CARD";
 export type Unit = "kg" | "box" | "piece" | "litre";
 
-export const ROLE_HOME: Record<Role, string> = { gate: "/gate", supervisor: "/supervisor", manager: "/manager", owner: "/owner", cashier: "/pos" };
+export const ROLE_HOME: Record<Role, string> = { gate: "/gate", supervisor: "/supervisor", manager: "/manager", owner: "/owner", cashier: "/pos", super_admin: "/super-admin" };
 
 export type SubscriptionTier = "free_trial" | "tier_1" | "tier_2" | "tier_3" | "tier_4";
 

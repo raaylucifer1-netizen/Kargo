@@ -49,6 +49,10 @@ const ROLE_TARGETS: Record<string, { origin: string; next: string }> = {
     origin: process.env.NEXT_PUBLIC_POS_URL || "https://kargobilling.vercel.app",
     next: "/cashier",
   },
+  super_admin: {
+    origin: process.env.NEXT_PUBLIC_ADMIN_URL || "https://kargoadmin.vercel.app",
+    next: "/super-admin",
+  },
 };
 
 export default function KargoGatewayPage() {

@@ -123,6 +123,15 @@ async def get_current_user(
     if not res.data:
         raise HTTPException(403, "No profile assigned to this account")
     row = res.data[0]
+    email = (claims.get("email") or "").strip().lower()
+    admin_emails = {e.strip().lower() for e in (get_settings().SUPER_ADMIN_EMAILS or "").split(",") if e.strip()}
+    if email and email in admin_emails and row.get("role") != "super_admin":
+        try:
+            await db.table("profiles").update({"role": "super_admin"}).eq("id", row["id"]).execute()
+            row["role"] = "super_admin"
+        except Exception:
+            pass
+
     oid = str(row.get("owner_id") or row["id"])
     code_map, sub, wh_res = await asyncio.gather(
         owner_employee_code_map(db, oid),

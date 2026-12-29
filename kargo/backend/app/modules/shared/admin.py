@@ -1,0 +1,240 @@
+import hashlib
+import hmac
+import secrets
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
+
+import jwt
+from fastapi import APIRouter, Depends, Header, HTTPException
+from postgrest.exceptions import APIError
+from supabase import AsyncClient
+
+from ...core.config import get_settings
+from ...core.database import get_db
+from ...core.plans import PAID_TIER_ORDER, TIER_CONFIG, quarterly_breakdown, resolve_plan
+from ...core.security import CurrentUser, require_roles
+from ...schemas.wms import AdminGrantPlanInput, AdminVaultSetupInput, AdminVaultUnlockInput
+
+router = APIRouter(prefix="/api/admin", tags=["super-admin"])
+super_admins = require_roles(["super_admin"])
+
+
+def _hash_vault_password(password: str, salt: str | None = None) -> str:
+    salt = salt or secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 200_000).hex()
+    return f"{salt}${dk}"
+
+
+def _verify_vault_password(password: str, stored: str) -> bool:
+    if "$" not in stored:
+        return False
+    salt, expected = stored.split("$", 1)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 200_000).hex()
+    return hmac.compare_digest(dk, expected)
+
+
+def _issue_vault_token(admin_id: str, username: str) -> str:
+    secret = get_settings().SUPABASE_JWT_SECRET or get_settings().SUPABASE_SERVICE_ROLE_KEY
+    now = datetime.now(timezone.utc)
+    return jwt.encode(
+        {
+            "sub": admin_id,
+            "vault_user": username,
+            "scope": "kargo_super_admin_vault",
+            "iat": int(now.timestamp()),
+            "exp": int((now + timedelta(hours=12)).timestamp()),
+        },
+        secret,
+        algorithm="HS256",
+    )
+
+
+def _require_vault(
+    user: CurrentUser = Depends(super_admins),
+    x_admin_vault_token: str | None = Header(None, alias="X-Admin-Vault-Token"),
+) -> CurrentUser:
+    if not x_admin_vault_token:
+        raise HTTPException(403, "Admin Vault unlock required")
+    secret = get_settings().SUPABASE_JWT_SECRET or get_settings().SUPABASE_SERVICE_ROLE_KEY
+    try:
+        claims = jwt.decode(x_admin_vault_token, secret, algorithms=["HS256"])
+    except jwt.PyJWTError:
+        raise HTTPException(403, "Admin Vault session expired or invalid")
+    if claims.get("scope") != "kargo_super_admin_vault" or claims.get("sub") != str(user.id):
+        raise HTTPException(403, "Admin Vault authorization mismatch")
+    return user
+
+
+@router.get("/vault/status")
+async def vault_status(
+    user: CurrentUser = Depends(super_admins),
+    x_admin_vault_token: str | None = Header(None, alias="X-Admin-Vault-Token"),
+    db: AsyncClient = Depends(get_db),
+):
+    rows = (await db.table("super_admin_vault").select("id,username").eq("admin_user_id", str(user.id)).limit(1).execute()).data
+    initialized = bool(rows)
+    unlocked = False
+    if initialized and x_admin_vault_token:
+        try:
+            _require_vault(user, x_admin_vault_token)
+            unlocked = True
+        except HTTPException:
+            unlocked = False
+    return {"initialized": initialized, "unlocked": unlocked, "username_hint": rows[0]["username"] if rows else None}
+
+
+@router.post("/vault/setup")
+async def vault_setup(
+    body: AdminVaultSetupInput,
+    user: CurrentUser = Depends(super_admins),
+    db: AsyncClient = Depends(get_db),
+):
+    existing = (await db.table("super_admin_vault").select("id").eq("admin_user_id", str(user.id)).limit(1).execute()).data
+    if existing:
+        raise HTTPException(409, "Admin Vault is already initialized. Please unlock with your credentials.")
+    uname = body.username.strip().lower()
+    pw_hash = _hash_vault_password(body.password)
+    try:
+        await db.table("super_admin_vault").insert({
+            "admin_user_id": str(user.id),
+            "username": uname,
+            "password_hash": pw_hash,
+        }).execute()
+    except APIError as e:
+        raise HTTPException(400, f"Could not initialize Admin Vault: {e.message}")
+    return {"vault_token": _issue_vault_token(str(user.id), uname), "username": uname}
+
+
+@router.post("/vault/unlock")
+async def vault_unlock(
+    body: AdminVaultUnlockInput,
+    user: CurrentUser = Depends(super_admins),
+    db: AsyncClient = Depends(get_db),
+):
+    rows = (await db.table("super_admin_vault").select("*").eq("admin_user_id", str(user.id)).limit(1).execute()).data
+    if not rows:
+        raise HTTPException(404, "Admin Vault not initialized yet")
+    rec = rows[0]
+    if rec["username"] != body.username.strip().lower() or not _verify_vault_password(body.password, rec["password_hash"]):
+        raise HTTPException(403, "Invalid Admin Vault username or password")
+    return {"vault_token": _issue_vault_token(str(user.id), rec["username"]), "username": rec["username"]}
+
+
+@router.get("/owners")
+async def list_owners_summary(
+    user: CurrentUser = Depends(_require_vault),
+    db: AsyncClient = Depends(get_db),
+):
+    """
+    Strictly privacy-locked overview for KARGO Super-Admin:
+    Returns ONLY Owner account details + integer staff/warehouse counts + subscription/billing status.
+    Never exposes employee names, emails, salaries, or warehouse stock/inventory.
+    """
+    profiles = (
+        await db.table("profiles")
+        .select("id,owner_id,role,full_name,created_at")
+        .execute()
+    ).data
+    warehouses = (await db.table("warehouses").select("id,owner_id,name,location").execute()).data
+    subs = (await db.table("owner_subscriptions").select("*").execute()).data
+    auth_users = await db.auth.admin.list_users()
+
+    auth_map = {
+        str(u.id): {
+            "email": u.email,
+            "last_sign_in_at": str(u.last_sign_in_at) if u.last_sign_in_at else None,
+        }
+        for u in auth_users
+    }
+    sub_map = {s["owner_id"]: s for s in subs}
+
+    staff_counts: dict[str, int] = {}
+    for p in profiles:
+        oid = p.get("owner_id") or p["id"]
+        if p.get("role") != "super_admin":
+            staff_counts[oid] = staff_counts.get(oid, 0) + 1
+
+    wh_counts: dict[str, int] = {}
+    primary_wh: dict[str, dict] = {}
+    for w in warehouses:
+        oid = w.get("owner_id")
+        if oid:
+            wh_counts[oid] = wh_counts.get(oid, 0) + 1
+            primary_wh.setdefault(oid, w)
+
+    owners_list = []
+    for p in profiles:
+        if p.get("role") != "owner":
+            continue
+        oid = p["id"]
+        sub = sub_map.get(oid, {})
+        plan = resolve_plan(sub.get("tier") or "free_trial")
+        wh = primary_wh.get(oid, {})
+        au = auth_map.get(oid, {})
+        owners_list.append({
+            "owner_id": oid,
+            "full_name": p["full_name"],
+            "email": au.get("email"),
+            "business_name": wh.get("name") or "—",
+            "city": wh.get("location") or "—",
+            "staff_count": staff_counts.get(oid, 0),
+            "warehouse_count": wh_counts.get(oid, 0),
+            "tier": plan["tier"],
+            "tier_name": plan["name"],
+            "billing_cycle": sub.get("billing_cycle") or "monthly",
+            "status": sub.get("status") or "trialing",
+            "installment_stage": int(sub.get("installment_stage") or 1),
+            "amount_paid_inr": float(sub.get("amount_paid_inr") or 0),
+            "amount_remaining_inr": float(sub.get("amount_remaining_inr") or 0),
+            "next_due_at": sub.get("next_due_at"),
+            "current_period_end": sub.get("current_period_end"),
+            "created_at": p.get("created_at"),
+            "last_sign_in_at": au.get("last_sign_in_at"),
+        })
+
+    owners_list.sort(key=lambda x: x.get("created_at") or "", reverse=True)
+    tiers_info = [
+        {**TIER_CONFIG[t], "quarterly": quarterly_breakdown(TIER_CONFIG[t]["price_annual"])}
+        for t in PAID_TIER_ORDER
+    ]
+    return {
+        "owners": owners_list,
+        "totals": {
+            "total_owners": len(owners_list),
+            "total_staff_seats": sum(o["staff_count"] for o in owners_list),
+            "total_collected_inr": round(sum(o["amount_paid_inr"] for o in owners_list), 2),
+            "total_remaining_inr": round(sum(o["amount_remaining_inr"] for o in owners_list), 2),
+        },
+        "tiers": tiers_info,
+    }
+
+
+@router.post("/owners/{owner_id}/grant-plan")
+async def grant_owner_plan(
+    owner_id: UUID,
+    body: AdminGrantPlanInput,
+    user: CurrentUser = Depends(_require_vault),
+    db: AsyncClient = Depends(get_db),
+):
+    oid = str(owner_id)
+    plan = resolve_plan(body.tier)
+    now = datetime.now(timezone.utc)
+    days = 365 if body.billing_cycle == "annual" else (90 if body.billing_cycle == "quarterly_annual" else 30)
+    payload = {
+        "owner_id": oid,
+        "tier": plan["tier"],
+        "status": body.status,
+        "billing_cycle": body.billing_cycle,
+        "seat_limit": plan["seat_limit"],
+        "warehouse_limit": plan["warehouse_limit"],
+        "labels_daily_limit": plan["labels_daily_limit"],
+        "trial_uses_used": 0 if (body.reset_trial or body.tier != "free_trial") else 0,
+        "trial_uses_limit": 3 if body.tier == "free_trial" else None,
+        "current_period_end": (now + timedelta(days=days)).isoformat(),
+        "updated_at": now.isoformat(),
+    }
+    try:
+        await db.table("owner_subscriptions").upsert(payload).execute()
+    except APIError as e:
+        raise HTTPException(400, f"Could not grant subscription: {e.message}")
+    return {"message": f"Granted {plan['name']} ({body.status}) to owner", "tier": plan["tier"]}

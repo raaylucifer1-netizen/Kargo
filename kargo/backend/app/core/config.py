@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     UPSTASH_REDIS_REST_URL: str = ""
     UPSTASH_REDIS_REST_TOKEN: str = ""
 
+    # Super-Admin allowlist (comma-separated real emails, set via Vercel Env Vars)
+    SUPER_ADMIN_EMAILS: str = ""
+
     @property
     def cors_list(self) -> list[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]

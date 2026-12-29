@@ -2,7 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from .core.config import get_settings
-from .modules.shared import auth, categories, hrms, materials, payments, reports
+from .modules.shared import admin, auth, categories, hrms, materials, payments, reports
 from .modules.warehouse import inward, stock, transfers
 
 app = FastAPI(title="KARGO Warehouse API")
@@ -27,7 +27,7 @@ async def security_headers(request: Request, call_next):
     return response
 
 # Module B: add its routers to this tuple
-for module in (auth, categories, hrms, inward, materials, payments, stock, reports, transfers):
+for module in (admin, auth, categories, hrms, inward, materials, payments, stock, reports, transfers):
     app.include_router(module.router)
 
 
