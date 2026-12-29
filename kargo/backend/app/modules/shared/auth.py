@@ -22,10 +22,10 @@ from ...core.database import get_db
 from ...core.plans import PAID_TIER_ORDER, TIER_CONFIG, get_owner_subscription, resolve_plan
 from ...core.security import CurrentUser, bearer, decode_token, get_current_user, owner_employee_code_map, require_roles, validate_real_email
 from ...schemas.wms import (
-    HandoffCreateInput, HandoffExchangeInput, InviteAccept, InviteCreate,
-    LocationCreate, OAuthOwnerCompleteInput, OtpSendInput, OtpVerifyInput,
-    OwnerSignup, StaffCreate, StaffDeleteInput, StaffUpdate,
-    SubscriptionUpgradeInput, TurnstileVerifyInput,
+    ForgotPasswordResetInput, HandoffCreateInput, HandoffExchangeInput,
+    InviteAccept, InviteCreate, LocationCreate, OAuthOwnerCompleteInput,
+    OtpSendInput, OtpVerifyInput, OwnerSignup, StaffCreate, StaffDeleteInput,
+    StaffUpdate, SubscriptionUpgradeInput, TurnstileVerifyInput,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -413,6 +413,44 @@ async def verify_otp(body: OtpVerifyInput, db: AsyncClient = Depends(get_db)):
         raise HTTPException(400, "Invalid verification code.")
     await db.table("email_verifications").update({"verified_at": datetime.now(timezone.utc).isoformat()}).eq("email", email).execute()
     return {"verified": True, "email": email}
+
+
+@router.post("/forgot-password/reset")
+async def reset_forgotten_password(body: ForgotPasswordResetInput, request: Request, db: AsyncClient = Depends(get_db)):
+    ip = request.client.host if request.client else "unknown"
+    await _enforce_rate_limit(f"pwreset:ip:{ip}", 10, 600)
+    email = validate_real_email(body.email)
+    ver = (await db.table("email_verifications").select("*").eq("email", email).limit(1).execute()).data
+    if not ver:
+        raise HTTPException(400, "Please request and verify a 6-digit email code first.")
+    rec = ver[0]
+    if int(rec.get("attempts") or 0) >= 5:
+        raise HTTPException(429, "Too many failed attempts. Please request a new code.")
+    if rec["otp_hash"] != _hash_otp(email, body.otp.strip()):
+        await db.table("email_verifications").update({"attempts": int(rec.get("attempts") or 0) + 1}).eq("email", email).execute()
+        raise HTTPException(400, "Invalid verification code.")
+    if datetime.fromisoformat(rec["expires_at"]) < datetime.now(timezone.utc) and not rec.get("verified_at"):
+        raise HTTPException(400, "Verification code expired. Please request a new code.")
+
+    users = await db.auth.admin.list_users()
+    target_user = next((u for u in users if (u.email or "").lower() == email), None)
+    if not target_user:
+        raise HTTPException(404, "No account found with this email address.")
+
+    try:
+        await db.auth.admin.update_user_by_id(str(target_user.id), {"password": body.new_password})
+    except Exception as e:
+        raise HTTPException(400, f"Could not reset password: {e}")
+
+    await db.table("email_verifications").delete().eq("email", email).execute()
+    prof = (await db.table("profiles").select("owner_id,full_name").eq("id", str(target_user.id)).limit(1).execute()).data
+    if prof:
+        oid = str(prof[0].get("owner_id") or target_user.id)
+        await _log_security_event(
+            db, oid, str(target_user.id), prof[0].get("full_name"), "PASSWORD_RESET",
+            target_id=str(target_user.id), target_label=email, ip_address=ip,
+        )
+    return {"message": "Password reset successfully! You can now sign in with your new password."}
 
 
 @router.post("/signup-owner", status_code=201)

@@ -1,12 +1,19 @@
 "use client";
 import Link from "next/link";
-import { LogIn, Shield, UserPlus } from "lucide-react";
+import { KeyRound, LogIn, Mail, Shield, ShieldCheck, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import HoldPasswordInput from "@/components/ui/HoldPasswordInput";
+import { api } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
 import { ROLE_HOME, type Role } from "@/types/wms";
 
 export default function LoginPage() {
+  const [forgotStep, setForgotStep] = useState<"none" | "email" | "otp" | "password">("none");
+  const [resetEmail, setResetEmail] = useState("");
+  const [otp, setOtp] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -18,12 +25,22 @@ export default function LoginPage() {
     e.preventDefault();
     setBusy(true);
     setError("");
+    setNotice("");
     const form = new FormData(e.currentTarget);
+    const email = String(form.get("email") || "").trim().toLowerCase();
+    const password = String(form.get("password") || "");
     const supabase = createClient();
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: String(form.get("email")), password: String(form.get("password")),
-    });
-    if (error) { setError(error.message); setBusy(false); return; }
+    let { data, error: authErr } = await supabase.auth.signInWithPassword({ email, password });
+    if ((authErr || !data.session) && password !== password.trim()) {
+      const retry = await supabase.auth.signInWithPassword({ email, password: password.trim() });
+      data = retry.data;
+      authErr = retry.error;
+    }
+    if (authErr || !data.user) {
+      setError(authErr?.message || "Invalid email or password");
+      setBusy(false);
+      return;
+    }
     const { data: profile } = await supabase.from("profiles").select("role").eq("id", data.user.id).maybeSingle();
     if (!profile) {
       await supabase.auth.signOut();
@@ -34,26 +51,136 @@ export default function LoginPage() {
     window.location.assign(ROLE_HOME[profile.role as Role]);
   }
 
+  async function sendResetOtp(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api.post("/api/auth/send-otp", { email: resetEmail.trim().toLowerCase() });
+      setOtp("");
+      setForgotStep("otp");
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
+  }
+
+  async function verifyResetOtp(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api.post("/api/auth/verify-otp", { email: resetEmail.trim().toLowerCase(), otp: otp.trim() });
+      setNewPassword("");
+      setConfirmPassword("");
+      setForgotStep("password");
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
+  }
+
+  async function confirmResetPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (newPassword.length < 6) { setError("Password must be at least 6 characters"); return; }
+    if (newPassword !== confirmPassword) { setError("Passwords do not match"); return; }
+    setBusy(true);
+    setError("");
+    try {
+      const res = await api.post<{ message: string }>("/api/auth/forgot-password/reset", {
+        email: resetEmail.trim().toLowerCase(),
+        otp: otp.trim(),
+        new_password: newPassword,
+        confirm_password: confirmPassword,
+      });
+      setNotice(res.message);
+      setForgotStep("none");
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
+  }
+
   return (
     <main className="grid min-h-screen place-items-center p-4">
-      <form onSubmit={submit} className="panel w-full max-w-sm space-y-5 p-6">
+      <div className="panel w-full max-w-sm space-y-5 p-6">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h1 className="flex items-center gap-2 font-mono text-xl font-bold tracking-wider"><Shield className="text-ok" size={20} /> KARGO</h1>
-            <p className="text-xs text-muted">Warehouse Operations</p>
+            <p className="text-xs text-muted">{forgotStep === "none" ? "Warehouse Operations" : "Reset Password"}</p>
           </div>
-          <Link href="/signup" className="btn min-h-[34px] border-ok/60 px-2.5 text-xs text-ok">
-            <UserPlus size={14} /> New Account
-          </Link>
+          {forgotStep === "none" && (
+            <Link href="/signup" className="btn min-h-[34px] border-ok/60 px-2.5 text-xs text-ok">
+              <UserPlus size={14} /> New Account
+            </Link>
+          )}
         </div>
-        <label className="block"><span className="label">Email</span><input className="input" name="email" type="email" required autoComplete="username" /></label>
-        <label className="block"><span className="label">Password</span><HoldPasswordInput name="password" required autoComplete="current-password" /></label>
-        {error && <p role="alert" className="text-sm text-crit">{error}</p>}
-        <button className="btn min-h-[56px] w-full" disabled={busy}><LogIn size={18} />{busy ? "Signing in" : "Sign in"}</button>
-        <p className="text-center text-xs text-muted">
-          New business? <Link href="/signup" className="text-ok hover:underline">Create Owner Account</Link>
-        </p>
-      </form>
+
+        {notice && forgotStep === "none" && (
+          <p className="rounded border border-ok/40 bg-ok/10 px-3 py-2 text-xs text-ok">{notice}</p>
+        )}
+
+        {forgotStep === "email" ? (
+          <form onSubmit={sendResetOtp} className="space-y-4">
+            <label className="block">
+              <span className="label">Registered Email</span>
+              <input className="input" type="email" required value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} />
+            </label>
+            {error && <p role="alert" className="text-xs text-crit">{error}</p>}
+            <button className="btn min-h-[44px] w-full border-ok text-ok" disabled={busy}>
+              <Mail size={16} /> {busy ? "Sending..." : "Send Verification Code"}
+            </button>
+            <button type="button" onClick={() => { setForgotStep("none"); setError(""); }} className="w-full text-center text-xs text-muted underline">
+              Back to Sign in
+            </button>
+          </form>
+        ) : forgotStep === "otp" ? (
+          <form onSubmit={verifyResetOtp} className="space-y-4">
+            <p className="text-xs text-muted">Enter the 6-digit code sent to <span className="text-ok">{resetEmail}</span></p>
+            <label className="block">
+              <span className="label">6-Digit Code</span>
+              <input className="input num tracking-widest" required minLength={6} maxLength={6} value={otp} onChange={(e) => setOtp(e.target.value)} />
+            </label>
+            {error && <p role="alert" className="text-xs text-crit">{error}</p>}
+            <button className="btn min-h-[44px] w-full border-ok text-ok" disabled={busy}>
+              <KeyRound size={16} /> {busy ? "Verifying..." : "Verify Code"}
+            </button>
+          </form>
+        ) : forgotStep === "password" ? (
+          <form onSubmit={confirmResetPassword} className="space-y-4">
+            <label className="block">
+              <span className="label">New Password</span>
+              <HoldPasswordInput required minLength={6} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+            </label>
+            <label className="block">
+              <span className="label">Confirm New Password</span>
+              <HoldPasswordInput required minLength={6} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+            </label>
+            {error && <p role="alert" className="text-xs text-crit">{error}</p>}
+            <button className="btn min-h-[44px] w-full border-ok text-ok" disabled={busy}>
+              <ShieldCheck size={16} /> {busy ? "Updating..." : "Confirm & Reset Password"}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={submit} className="space-y-4">
+            <label className="block"><span className="label">Email</span><input className="input" name="email" type="email" required autoComplete="username" /></label>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="label mb-0">Password</span>
+                <button type="button" onClick={() => { setForgotStep("email"); setError(""); setNotice(""); }} className="text-[11px] text-ok hover:underline">
+                  Forgot Password?
+                </button>
+              </div>
+              <HoldPasswordInput name="password" required autoComplete="current-password" />
+            </div>
+            {error && <p role="alert" className="text-sm text-crit">{error}</p>}
+            <button className="btn min-h-[48px] w-full border-ok text-ok" disabled={busy}><LogIn size={17} />{busy ? "Signing in" : "Sign in"}</button>
+            <p className="text-center text-xs text-muted">
+              New business? <Link href="/signup" className="text-ok hover:underline">Create Owner Account</Link>
+            </p>
+          </form>
+        )}
+      </div>
     </main>
   );
 }

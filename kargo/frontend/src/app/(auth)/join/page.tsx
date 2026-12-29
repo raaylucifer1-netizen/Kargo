@@ -13,6 +13,7 @@ export default function JoinPage() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [done, setDone] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -29,6 +30,10 @@ export default function JoinPage() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!token) return;
+    if (password !== confirmPassword) {
+      setError("Passwords do not match");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -69,6 +74,7 @@ export default function JoinPage() {
             <label className="block"><span className="label">Your Full Name</span><input className="input" required value={fullName} onChange={(e) => setFullName(e.target.value)} /></label>
             <label className="block"><span className="label">Your Real Email (Gmail / Outlook / Yahoo)</span><input className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
             <label className="block"><span className="label">Create Your Password</span><HoldPasswordInput required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+            <label className="block"><span className="label">Confirm Password</span><HoldPasswordInput required minLength={6} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} /></label>
             {error && <p role="alert" className="text-sm text-crit">{error}</p>}
             <button className="btn min-h-[52px] w-full border-ok text-ok" disabled={busy}>
               <UserCheck size={18} /> {busy ? "Creating..." : "Complete Registration"}

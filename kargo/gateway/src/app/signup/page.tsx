@@ -13,6 +13,7 @@ export default function KargoSignupPage() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [businessName, setBusinessName] = useState("");
   const [location, setLocation] = useState("");
   const [otp, setOtp] = useState("");
@@ -46,6 +47,9 @@ export default function KargoSignupPage() {
       nextErrors.password = "Password is required";
     } else if (password.length < 6) {
       nextErrors.password = "Password must be at least 6 characters";
+    }
+    if (confirmPassword !== password) {
+      nextErrors.confirmPassword = "Passwords do not match";
     }
     if (!businessName.trim()) nextErrors.businessName = "Warehouse name is required";
     if (!location.trim()) nextErrors.location = "City is required";
@@ -196,6 +200,19 @@ export default function KargoSignupPage() {
                     }}
                   />
                   {fieldErrors.password && <p className="text-[11px] text-red-500">{fieldErrors.password}</p>}
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>Confirm Password</span>
+                  <HoldPasswordInput
+                    value={confirmPassword}
+                    hasError={!!fieldErrors.confirmPassword}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      if (fieldErrors.confirmPassword) setFieldErrors((p) => ({ ...p, confirmPassword: "" }));
+                    }}
+                  />
+                  {fieldErrors.confirmPassword && <p className="text-[11px] text-red-500">{fieldErrors.confirmPassword}</p>}
                 </label>
 
                 <div className="grid gap-3 sm:grid-cols-2">

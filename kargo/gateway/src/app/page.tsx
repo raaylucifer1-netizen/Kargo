@@ -56,13 +56,11 @@ export default function KargoGatewayPage() {
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileReset, setTurnstileReset] = useState(0);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [mfaStep, setMfaStep] = useState<"none" | "verify" | "enroll">("none");
-  const [mfaFactorId, setMfaFactorId] = useState("");
-  const [mfaQr, setMfaQr] = useState<string | null>(null);
-  const [mfaSecret, setMfaSecret] = useState<string | null>(null);
-  const [mfaCode, setMfaCode] = useState("");
-  const [mfaRole, setMfaRole] = useState("owner");
-  const [mfaUid, setMfaUid] = useState("");
+  const [forgotStep, setForgotStep] = useState<"none" | "email" | "otp" | "password">("none");
+  const [forgotOtp, setForgotOtp] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [notice, setNotice] = useState("");
   const [resuming, setResuming] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -86,7 +84,6 @@ export default function KargoGatewayPage() {
         return;
       }
 
-      // Refresh token proactively if expired or close to expiry
       const expiresAt = (sess.expires_at ?? 0) * 1000;
       if (expiresAt < Date.now() + 60_000) {
         const { data: refData } = await supabase.auth.refreshSession();
@@ -99,13 +96,6 @@ export default function KargoGatewayPage() {
         .eq("id", sess.user.id)
         .maybeSingle();
       const role = String(profile?.role || "owner").toLowerCase();
-
-      // If Owner/Manager already has an aal2 session, or Gate/Supervisor is signed in, resume directly
-      const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel().catch(() => ({ data: null }));
-      if ((role === "owner" || role === "manager") && aalData?.currentLevel !== "aal2") {
-        if (!cancelled) setResuming(false);
-        return;
-      }
 
       await launchPortal(role, sess.access_token, sess.refresh_token, sess.user.id);
     })().catch(() => {
@@ -143,39 +133,94 @@ export default function KargoGatewayPage() {
     window.location.replace(`${target.origin}/auth/handoff#${hash}`);
   }
 
-  async function handleMfaVerify(e: React.FormEvent) {
+  async function handleForgotSendOtp(e: React.FormEvent) {
     e.preventDefault();
-    if (!/^\d{6}$/.test(mfaCode.trim())) {
-      setFieldErrors({ mfaCode: "Enter the 6-digit authenticator code" });
+    const nextErr: Record<string, string> = {};
+    if (!email.trim()) nextErr.email = "Email is required";
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) nextErr.email = "Enter a valid email address";
+    if (TURNSTILE_ENABLED && !turnstileToken) nextErr.turnstile = "Please complete the security check";
+    if (Object.keys(nextErr).length > 0) { setFieldErrors(nextErr); return; }
+
+    setFieldErrors({});
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/auth/send-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim().toLowerCase(), turnstile_token: turnstileToken || undefined }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setTurnstileReset((n) => n + 1);
+        throw new Error(body.detail || "Could not send verification code");
+      }
+      setForgotOtp("");
+      setForgotStep("otp");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send verification code");
+    }
+    setBusy(false);
+  }
+
+  async function handleForgotVerifyOtp(e: React.FormEvent) {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(forgotOtp.trim())) {
+      setFieldErrors({ forgotOtp: "Enter the 6-digit verification code" });
       return;
     }
     setFieldErrors({});
     setBusy(true);
     setError("");
     try {
-      const supabase = createClient();
-      const { error: mfaErr } = await supabase.auth.mfa.challengeAndVerify({
-        factorId: mfaFactorId,
-        code: mfaCode.trim(),
+      const res = await fetch("/api/auth/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim().toLowerCase(), otp: forgotOtp.trim() }),
       });
-      if (mfaErr) {
-        setError(mfaErr.message || "Invalid authenticator code");
-        setBusy(false);
-        return;
-      }
-      const { data: sessionData } = await supabase.auth.getSession();
-      const sess = sessionData.session;
-      if (!sess) {
-        setError("Session expired. Please sign in again.");
-        setMfaStep("none");
-        setBusy(false);
-        return;
-      }
-      await launchPortal(mfaRole, sess.access_token, sess.refresh_token, mfaUid || sess.user.id);
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.detail || "Invalid verification code");
+      setNewPassword("");
+      setConfirmNewPassword("");
+      setForgotStep("password");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "2FA verification failed");
-      setBusy(false);
+      setError(err instanceof Error ? err.message : "Verification failed");
     }
+    setBusy(false);
+  }
+
+  async function handleForgotResetPassword(e: React.FormEvent) {
+    e.preventDefault();
+    const nextErr: Record<string, string> = {};
+    if (!newPassword) nextErr.newPassword = "New password is required";
+    else if (newPassword.length < 6) nextErr.newPassword = "Password must be at least 6 characters";
+    if (confirmNewPassword !== newPassword) nextErr.confirmNewPassword = "Passwords do not match";
+    if (Object.keys(nextErr).length > 0) { setFieldErrors(nextErr); return; }
+
+    setFieldErrors({});
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/auth/forgot-password/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: email.trim().toLowerCase(),
+          otp: forgotOtp.trim(),
+          new_password: newPassword,
+          confirm_password: confirmNewPassword,
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.detail || "Could not reset password");
+      setNotice(body.message || "Password reset successfully! Sign in with your new password.");
+      setForgotStep("none");
+      setPassword("");
+      setTurnstileReset((n) => n + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not reset password");
+    }
+    setBusy(false);
   }
 
   async function handleLogin(e: React.FormEvent) {
@@ -263,42 +308,6 @@ export default function KargoGatewayPage() {
         }
       }
 
-      if (role === "owner" || role === "manager") {
-        const { data: factors } = await supabase.auth.mfa.listFactors();
-        const verified = factors?.totp?.find((f) => f.status === "verified");
-        setMfaRole(role);
-        setMfaUid(authData.user.id);
-        setMfaCode("");
-        if (verified) {
-          setMfaFactorId(verified.id);
-          setMfaQr(null);
-          setMfaSecret(null);
-          setMfaStep("verify");
-          setBusy(false);
-          return;
-        }
-        for (const f of factors?.totp ?? []) {
-          if (f.status !== "verified") {
-            await supabase.auth.mfa.unenroll({ factorId: f.id }).catch(() => {});
-          }
-        }
-        const { data: enrolled, error: enrollErr } = await supabase.auth.mfa.enroll({
-          factorType: "totp",
-          friendlyName: `KARGO ${role.toUpperCase()} (${Date.now()})`,
-        });
-        if (enrollErr || !enrolled) {
-          setError(enrollErr?.message || "Could not initialize mandatory 2FA setup");
-          setBusy(false);
-          return;
-        }
-        setMfaFactorId(enrolled.id);
-        setMfaQr(enrolled.totp.qr_code);
-        setMfaSecret(enrolled.totp.secret);
-        setMfaStep("enroll");
-        setBusy(false);
-        return;
-      }
-
       await launchPortal(role, access_token, refresh_token, authData.user.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sign-in failed");
@@ -353,59 +362,111 @@ export default function KargoGatewayPage() {
           style={{ backgroundColor: "var(--kg-panel)", borderColor: "var(--kg-border)" }}
         >
           <div className="mb-4 sm:mb-6">
-            <h2 className="text-lg sm:text-xl font-semibold">Sign in to KARGO</h2>
+            <h2 className="text-lg sm:text-xl font-semibold">
+              {forgotStep === "none" ? "Sign in to KARGO" : "Reset Your Password"}
+            </h2>
             <p className="text-[11px] sm:text-xs mt-0.5 sm:mt-1" style={{ color: "var(--kg-muted)" }}>
-              Enter your email and password to open your portal.
+              {forgotStep === "none"
+                ? "Enter your email and password to open your portal."
+                : "Verify your email with a 6-digit code to set a new password."}
             </p>
           </div>
 
-          {mfaStep !== "none" ? (
-            <form onSubmit={handleMfaVerify} noValidate className="space-y-4">
-              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs space-y-1">
-                <p className="font-semibold text-emerald-500">
-                  {mfaStep === "enroll" ? "Mandatory 2FA Setup (Owner / Manager)" : "Two-Factor Authentication"}
-                </p>
-                <p style={{ color: "var(--kg-muted)" }}>
-                  {mfaStep === "enroll"
-                    ? "Scan this QR code in Google Authenticator or Authy, then enter the 6-digit code to continue."
-                    : "Enter the 6-digit code from your Authenticator app to launch your portal."}
-                </p>
+          {notice && forgotStep === "none" && (
+            <div className="mb-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-500">
+              {notice}
+            </div>
+          )}
+
+          {forgotStep === "email" ? (
+            <form onSubmit={handleForgotSendOtp} noValidate className="space-y-4">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>
+                  Registered Email Address
+                </span>
+                <div className="relative">
+                  <Mail size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: fieldErrors.email ? "#ef4444" : "var(--kg-muted)" }} />
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: "" }));
+                    }}
+                    className="w-full rounded-lg border pl-10 pr-3.5 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                    style={{
+                      backgroundColor: "var(--kg-field)",
+                      borderColor: fieldErrors.email ? "#ef4444" : "var(--kg-border)",
+                      color: "var(--kg-ink)",
+                    }}
+                  />
+                </div>
+                {fieldErrors.email && <p className="text-[11px] text-red-500">{fieldErrors.email}</p>}
+              </label>
+
+              <div className="space-y-1">
+                <TurnstileWidget
+                  resetKey={turnstileReset}
+                  onToken={(t) => {
+                    setTurnstileToken(t);
+                    if (t && fieldErrors.turnstile) setFieldErrors((p) => ({ ...p, turnstile: "" }));
+                  }}
+                />
+                {fieldErrors.turnstile && <p className="text-[11px] text-red-500">{fieldErrors.turnstile}</p>}
               </div>
 
-              {mfaStep === "enroll" && mfaQr && (
-                <div className="rounded-lg border p-3 text-center space-y-2" style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)" }}>
-                  <img src={mfaQr} alt="2FA QR Code" className="mx-auto h-36 w-36 rounded bg-white p-1.5" />
-                  {mfaSecret && (
-                    <p className="font-mono break-all text-[10px]" style={{ color: "var(--kg-muted)" }}>
-                      Secret: {mfaSecret}
-                    </p>
-                  )}
+              {error && (
+                <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-500">
+                  {error}
                 </div>
               )}
 
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full min-h-[46px] rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-medium text-sm flex items-center justify-center gap-2 transition"
+              >
+                <Mail size={16} />
+                {busy ? "Sending code..." : "Send Verification Code"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => { setForgotStep("none"); setError(""); setFieldErrors({}); }}
+                className="w-full text-center text-xs underline"
+                style={{ color: "var(--kg-muted)" }}
+              >
+                Back to Sign in
+              </button>
+            </form>
+          ) : forgotStep === "otp" ? (
+            <form onSubmit={handleForgotVerifyOtp} noValidate className="space-y-4">
+              <p className="text-xs" style={{ color: "var(--kg-muted)" }}>
+                Enter the 6-digit code sent to <span className="font-semibold text-emerald-500">{email}</span>:
+              </p>
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>
-                  6-Digit Authenticator Code
+                  6-Digit Verification Code
                 </span>
                 <div className="relative">
                   <KeyRound size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-emerald-500" />
                   <input
                     maxLength={6}
-                    value={mfaCode}
+                    value={forgotOtp}
                     onChange={(e) => {
-                      setMfaCode(e.target.value);
-                      if (fieldErrors.mfaCode) setFieldErrors((p) => ({ ...p, mfaCode: "" }));
+                      setForgotOtp(e.target.value);
+                      if (fieldErrors.forgotOtp) setFieldErrors((p) => ({ ...p, forgotOtp: "" }));
                     }}
                     placeholder="000000"
                     className="w-full rounded-lg border pl-10 pr-3.5 py-2.5 font-mono text-sm tracking-widest focus:border-emerald-500 focus:outline-none"
                     style={{
                       backgroundColor: "var(--kg-field)",
-                      borderColor: fieldErrors.mfaCode ? "#ef4444" : "var(--kg-border)",
+                      borderColor: fieldErrors.forgotOtp ? "#ef4444" : "var(--kg-border)",
                       color: "var(--kg-ink)",
                     }}
                   />
                 </div>
-                {fieldErrors.mfaCode && <p className="text-[11px] text-red-500">{fieldErrors.mfaCode}</p>}
+                {fieldErrors.forgotOtp && <p className="text-[11px] text-red-500">{fieldErrors.forgotOtp}</p>}
               </label>
 
               {error && (
@@ -417,23 +478,80 @@ export default function KargoGatewayPage() {
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full min-h-[48px] rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-medium text-sm flex items-center justify-center gap-2 transition"
+                className="w-full min-h-[46px] rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-medium text-sm flex items-center justify-center gap-2 transition"
               >
-                <ShieldCheck size={17} />
-                {busy ? "Verifying..." : "Verify & Launch Portal"}
+                <ShieldCheck size={16} />
+                {busy ? "Verifying..." : "Verify Code"}
               </button>
 
               <button
                 type="button"
-                onClick={async () => {
-                  await createClient().auth.signOut({ scope: "local" }).catch(() => {});
-                  setMfaStep("none");
-                  setError("");
-                }}
+                onClick={() => { setForgotStep("email"); setError(""); setFieldErrors({}); }}
                 className="w-full text-center text-xs underline"
                 style={{ color: "var(--kg-muted)" }}
               >
-                Back to Sign in
+                Resend or change email
+              </button>
+            </form>
+          ) : forgotStep === "password" ? (
+            <form onSubmit={handleForgotResetPassword} noValidate className="space-y-4">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>
+                  New Password
+                </span>
+                <HoldPasswordInput
+                  value={newPassword}
+                  hasError={!!fieldErrors.newPassword}
+                  onChange={(e) => {
+                    setNewPassword(e.target.value);
+                    if (fieldErrors.newPassword) setFieldErrors((p) => ({ ...p, newPassword: "" }));
+                  }}
+                  leftIcon={
+                    <Lock
+                      size={16}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2"
+                      style={{ color: fieldErrors.newPassword ? "#ef4444" : "var(--kg-muted)" }}
+                    />
+                  }
+                />
+                {fieldErrors.newPassword && <p className="text-[11px] text-red-500">{fieldErrors.newPassword}</p>}
+              </label>
+
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>
+                  Confirm New Password
+                </span>
+                <HoldPasswordInput
+                  value={confirmNewPassword}
+                  hasError={!!fieldErrors.confirmNewPassword}
+                  onChange={(e) => {
+                    setConfirmNewPassword(e.target.value);
+                    if (fieldErrors.confirmNewPassword) setFieldErrors((p) => ({ ...p, confirmNewPassword: "" }));
+                  }}
+                  leftIcon={
+                    <Lock
+                      size={16}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2"
+                      style={{ color: fieldErrors.confirmNewPassword ? "#ef4444" : "var(--kg-muted)" }}
+                    />
+                  }
+                />
+                {fieldErrors.confirmNewPassword && <p className="text-[11px] text-red-500">{fieldErrors.confirmNewPassword}</p>}
+              </label>
+
+              {error && (
+                <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-500">
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full min-h-[46px] rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-medium text-sm flex items-center justify-center gap-2 transition"
+              >
+                <ShieldCheck size={16} />
+                {busy ? "Updating password..." : "Confirm & Reset Password"}
               </button>
             </form>
           ) : (
@@ -463,9 +581,18 @@ export default function KargoGatewayPage() {
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-xs font-medium uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>
-                Password
-              </span>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>
+                  Password
+                </span>
+                <button
+                  type="button"
+                  onClick={() => { setForgotStep("email"); setError(""); setNotice(""); setFieldErrors({}); }}
+                  className="text-[11px] text-emerald-500 hover:underline"
+                >
+                  Forgot Password?
+                </button>
+              </div>
               <HoldPasswordInput
                 value={password}
                 hasError={!!fieldErrors.password}

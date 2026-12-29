@@ -9,6 +9,7 @@ export default function SignupPage() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [businessName, setBusinessName] = useState("");
   const [location, setLocation] = useState("");
   const [done, setDone] = useState("");
@@ -17,6 +18,10 @@ export default function SignupPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (password !== confirmPassword) {
+      setError("Passwords do not match");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -52,6 +57,7 @@ export default function SignupPage() {
             <label className="block"><span className="label">Your Full Name</span><input className="input" required value={fullName} onChange={(e) => setFullName(e.target.value)} /></label>
             <label className="block"><span className="label">Real Email (Gmail / Outlook / Yahoo / Work)</span><input className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
             <label className="block"><span className="label">Password</span><HoldPasswordInput required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+            <label className="block"><span className="label">Confirm Password</span><HoldPasswordInput required minLength={6} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} /></label>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block"><span className="label">Main Warehouse / Business</span><input className="input" required value={businessName} onChange={(e) => setBusinessName(e.target.value)} placeholder="e.g. Knight Central" /></label>
               <label className="block"><span className="label">City</span><input className="input" required value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. Indore" /></label>
