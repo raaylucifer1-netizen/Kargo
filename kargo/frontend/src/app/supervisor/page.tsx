@@ -95,13 +95,13 @@ function SupervisorDesk() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        <button className={`btn ${tab === "inspect" ? "border-ink" : "text-muted"}`} onClick={() => setTab("inspect")}>
+        <button data-tour="sup-inspect-tab" className={`btn ${tab === "inspect" ? "border-ink" : "text-muted"}`} onClick={() => setTab("inspect")}>
           <ClipboardCheck size={16} /> Gate Inspection ({pending.length})
         </button>
-        <button className={`btn ${tab === "shelves" ? "border-ink" : "text-muted"}`} onClick={() => setTab("shelves")}>
+        <button data-tour="sup-shelves-tab" className={`btn ${tab === "shelves" ? "border-ink" : "text-muted"}`} onClick={() => setTab("shelves")}>
           <MapPin size={16} /> Warehouse Shelf Map ({shelved.length})
         </button>
-        <button className={`btn ${tab === "floor" ? "border-ink" : "text-muted"}`} onClick={() => setTab("floor")}>
+        <button data-tour="sup-floor-tab" className={`btn ${tab === "floor" ? "border-ink" : "text-muted"}`} onClick={() => setTab("floor")}>
           Quick Floor Entry
         </button>
       </div>

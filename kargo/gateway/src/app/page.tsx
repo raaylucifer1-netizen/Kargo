@@ -1,12 +1,31 @@
 "use client";
 
-import { ArrowRight, Boxes, KeyRound, Lock, LogIn, Mail, ShieldCheck, UserPlus } from "lucide-react";
+import { ArrowRight, Boxes, HelpCircle, KeyRound, Lock, LogIn, Mail, ShieldCheck, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import HoldPasswordInput from "@/components/HoldPasswordInput";
+import SpotlightTour, { type TourStep } from "@/components/SpotlightTour";
 import ThemeToggle from "@/components/ThemeToggle";
 import TurnstileWidget, { TURNSTILE_ENABLED } from "@/components/TurnstileWidget";
 import { createClient } from "@/lib/supabase/client";
+
+const GATEWAY_TOUR: TourStep[] = [
+  {
+    selector: '[data-tour="gw-login"]',
+    title: "Unified KARGO Sign-In",
+    description: "Enter your assigned email and password once — KARGO automatically routes Owners, Managers, Supervisors, and Gate staff to their dedicated portal.",
+  },
+  {
+    selector: '[data-tour="gw-submit"]',
+    title: "Bot-Protected & 2FA Secured",
+    description: "Complete the Cloudflare check and click Sign In. Owners and Managers verify with 2FA Authenticator before entering.",
+  },
+  {
+    selector: '[data-tour="gw-signup"]',
+    title: "New Business Ecosystem",
+    description: "First time here? Create your own Warehouse Ecosystem with 3 free trial uses — no card required upfront.",
+  },
+];
 
 const ROLE_TARGETS: Record<string, { origin: string; next: string }> = {
   owner: {
@@ -348,7 +367,7 @@ export default function KargoGatewayPage() {
               </button>
             </form>
           ) : (
-          <form onSubmit={handleLogin} noValidate className="space-y-4">
+          <form data-tour="gw-login" onSubmit={handleLogin} noValidate className="space-y-4">
             <label className="block space-y-1.5">
               <span className="text-xs font-medium uppercase tracking-wider" style={{ color: "var(--kg-muted)" }}>
                 Email Address
@@ -414,6 +433,7 @@ export default function KargoGatewayPage() {
 
             <button
               type="submit"
+              data-tour="gw-submit"
               disabled={busy}
               className="w-full min-h-[48px] rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-medium text-sm flex items-center justify-center gap-2 transition"
             >
@@ -446,6 +466,7 @@ export default function KargoGatewayPage() {
             <span className="text-xs" style={{ color: "var(--kg-muted)" }}>New business owner?</span>
             <Link
               href="/signup"
+              data-tour="gw-signup"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs font-medium hover:border-emerald-500/60 hover:text-emerald-500 transition"
               style={{ borderColor: "var(--kg-border)" }}
             >
@@ -457,9 +478,18 @@ export default function KargoGatewayPage() {
             <Link href="/privacy" className="hover:text-emerald-500 hover:underline">Privacy Policy</Link>
             <span>&middot;</span>
             <Link href="/terms" className="hover:text-emerald-500 hover:underline">Terms of Service</Link>
+            <span>&middot;</span>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent("kargo:replay-tour"))}
+              className="inline-flex items-center gap-1 hover:text-emerald-500 hover:underline"
+            >
+              <HelpCircle size={12} /> Setup Tour
+            </button>
           </div>
         </section>
       </div>
+      <SpotlightTour storageKey="kargo.tour.v1.gateway" steps={GATEWAY_TOUR} />
     </main>
   );
 }

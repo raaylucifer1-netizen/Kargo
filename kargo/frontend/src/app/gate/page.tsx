@@ -243,18 +243,18 @@ function GateFloor() {
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       <div className="grid grid-cols-2 gap-3">
-        <button type="button" onClick={() => startGateAction("IN")} className="btn min-h-[68px] border-2 border-ok text-base text-ok">
+        <button data-tour="gate-in-btn" type="button" onClick={() => startGateAction("IN")} className="btn min-h-[68px] border-2 border-ok text-base text-ok">
           <Plus size={20} /> Gate Stock IN
         </button>
-        <button type="button" onClick={() => startGateAction("OUT")} className="btn min-h-[68px] border-2 border-out text-base text-out">
+        <button data-tour="gate-out-btn" type="button" onClick={() => startGateAction("OUT")} className="btn min-h-[68px] border-2 border-out text-base text-out">
           <Minus size={20} /> Gate Stock OUT
         </button>
-        <button type="button" onClick={() => startGateAction("DAMAGE")} className="btn min-h-[68px] border-2 border-crit text-base text-crit">
+        <button data-tour="gate-dmg-btn" type="button" onClick={() => startGateAction("DAMAGE")} className="btn min-h-[68px] border-2 border-crit text-base text-crit">
           <AlertTriangle size={20} /> Report Damage
         </button>
         {hasInspection ? (
           <>
-            <button type="button" onClick={startPutaway} className="btn min-h-[68px] border-2 border-ink text-base">
+            <button data-tour="gate-putaway-btn" type="button" onClick={startPutaway} className="btn min-h-[68px] border-2 border-ink text-base">
               <MapPin size={20} /> Shelf Put-Away (IN)
             </button>
             <button type="button" onClick={startOutPick} className="btn col-span-2 min-h-[56px] border-2 border-out/70 text-base text-out">

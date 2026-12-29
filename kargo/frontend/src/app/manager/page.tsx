@@ -38,15 +38,15 @@ function Operations() {
         <KpiCard label="Today IN / OUT entries" value={<><span className="text-ok">{counts.in}</span> / <span className="text-out">{counts.out}</span></>} />
       </div>
       {error && <p role="alert" className="text-sm text-crit">{error}</p>}
-      <div className="flex flex-wrap gap-2">
+      <div data-tour="mgr-tabs" className="flex flex-wrap gap-2">
         {(["inventory", "replenishment", "transfers", "ledger", "employees"] as const).map((t) => (
           <button key={t} className={`btn capitalize ${tab === t ? "border-ink" : "text-muted"}`} onClick={() => setTab(t)}>
             {t === "employees" ? "Employees List" : t}
           </button>
         ))}
-        <button className={`btn ml-auto ${tab === "employees" ? "border-ok text-ok" : ""}`} onClick={() => setTab("employees")}><Users size={16} /> Employees</button>
-        <button className="btn" onClick={() => setScanning(true)}><Camera size={16} /> Scan</button>
-        <button className="btn" onClick={() => setModal(true)}><PackagePlus size={16} /> Materials</button>
+        <button data-tour="mgr-employees-btn" className={`btn ml-auto ${tab === "employees" ? "border-ok text-ok" : ""}`} onClick={() => setTab("employees")}><Users size={16} /> Employees</button>
+        <button data-tour="mgr-scan-btn" className="btn" onClick={() => setScanning(true)}><Camera size={16} /> Scan</button>
+        <button data-tour="mgr-materials-btn" className="btn" onClick={() => setModal(true)}><PackagePlus size={16} /> Materials</button>
       </div>
       {tab === "inventory" && <LiveInventoryTable rows={stock} live={live} />}
       <ReplenishmentPanel version={version} onDispatched={reload} showTable={tab === "replenishment"} />

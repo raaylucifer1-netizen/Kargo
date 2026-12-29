@@ -1,6 +1,5 @@
 "use client";
-import { Building2, CheckCircle2, Download, PackagePlus, QrCode, SlidersHorizontal, UserPlus, Users } from "lucide-react";
-import Link from "next/link";
+import { Building2, Download, SlidersHorizontal, UserPlus, Users } from "lucide-react";
 import { useState } from "react";
 import AppShell, { useSession } from "@/components/layout/AppShell";
 import DeadStockPanel from "@/components/owner/DeadStockPanel";
@@ -36,11 +35,12 @@ function Control() {
           {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.location}</option>)}
         </select>
         <div className="grid grid-cols-2 gap-2 sm:ml-auto sm:flex sm:flex-wrap">
-          <button className={`btn text-xs sm:text-sm ${tab === "employees" ? "border-ok text-ok" : ""}`} onClick={() => setTab("employees")}><Users size={15} /> Employees List</button>
-          <button className="btn text-xs sm:text-sm" onClick={() => setStaffModal(true)}><UserPlus size={15} /> Add Staff</button>
-          <button className="btn text-xs sm:text-sm" onClick={() => setLocModal(true)}><Building2 size={15} /> Hubs</button>
-          <button className="btn border-warn text-warn text-xs sm:text-sm" onClick={() => setModal(true)}><SlidersHorizontal size={15} /> Adjust</button>
+          <button data-tour="owner-employees-btn" className={`btn text-xs sm:text-sm ${tab === "employees" ? "border-ok text-ok" : ""}`} onClick={() => setTab("employees")}><Users size={15} /> Employees List</button>
+          <button data-tour="owner-add-staff-btn" className="btn text-xs sm:text-sm" onClick={() => setStaffModal(true)}><UserPlus size={15} /> Add Staff</button>
+          <button data-tour="owner-hubs-btn" className="btn text-xs sm:text-sm" onClick={() => setLocModal(true)}><Building2 size={15} /> Hubs</button>
+          <button data-tour="owner-adjust-btn" className="btn border-warn text-warn text-xs sm:text-sm" onClick={() => setModal(true)}><SlidersHorizontal size={15} /> Adjust</button>
           <button
+            data-tour="owner-backup-btn"
             className="btn border-ok/50 text-ok text-xs sm:text-sm"
             onClick={() => api.download("/api/auth/export-backup", `kargo-backup-${today()}.json`)}
             title="Download full organization backup (JSON)"
@@ -65,42 +65,6 @@ function Control() {
       </div>
 
       {error && <p role="alert" className="text-sm text-crit">{error}</p>}
-
-      {(materials.length === 0 || warehouses.length <= 1) && (
-        <section className="panel space-y-3 border-ok/40 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-ok">Your KARGO Warehouse Ecosystem is Ready</h2>
-              <p className="text-xs text-muted">Complete these quick steps to launch your warehouse network:</p>
-            </div>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-xs">
-            <div className="rounded border border-ok/40 bg-field p-3">
-              <p className="flex items-center gap-1.5 font-semibold text-ok"><CheckCircle2 size={14} /> 1. Main Warehouse</p>
-              <p className="mt-1 text-muted">{warehouses[0]?.name ?? "Created"} · Starter shelf A-01-R1 ready</p>
-            </div>
-            <button type="button" onClick={() => setLocModal(true)} className="rounded border border-line bg-field p-3 text-left hover:border-muted">
-              <p className="flex items-center gap-1.5 font-semibold"><Building2 size={14} className="text-ok" /> 2. Add Warehouse Hub</p>
-              <p className="mt-1 text-muted">{warehouses.length > 1 ? `${warehouses.length} hubs active ✓` : "Add another warehouse hub"}</p>
-            </button>
-            <Link href="/manager" className="rounded border border-line bg-field p-3 hover:border-muted">
-              <p className="flex items-center gap-1.5 font-semibold"><PackagePlus size={14} className="text-ok" /> 3. Add Products</p>
-              <p className="mt-1 text-muted">{materials.length ? `${materials.length} SKUs added ✓` : "Add products, CP, MRP, SP & GST"}</p>
-            </Link>
-            <button type="button" onClick={() => setTab("employees")} className="rounded border border-line bg-field p-3 text-left hover:border-muted">
-              <p className="flex items-center gap-1.5 font-semibold"><UserPlus size={14} className="text-ok" /> 4. Invite Staff</p>
-              <p className="mt-1 text-muted">Create Gate, Supervisor &amp; Manager logins</p>
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2 text-[11px] text-muted">
-            <span>Dedicated Portals:</span>
-            <a href="https://kargogate.vercel.app" target="_blank" rel="noreferrer" className="text-ok hover:underline">Gate (L1)</a> ·
-            <a href="https://kargosupervisor.vercel.app" target="_blank" rel="noreferrer" className="text-ok hover:underline">Supervisor (L2)</a> ·
-            <a href="https://kargomanager.vercel.app" target="_blank" rel="noreferrer" className="text-ok hover:underline">Manager</a> ·
-            <Link href="/labels" className="inline-flex items-center gap-1 text-ok hover:underline"><QrCode size={11} /> Labels</Link>
-          </div>
-        </section>
-      )}
 
       {tab === "overview" && (
         <div className="space-y-4">

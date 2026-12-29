@@ -1,5 +1,5 @@
 "use client";
-import { Crown, Lock, LogOut, Menu, Shield, X } from "lucide-react";
+import { Crown, HelpCircle, Lock, LogOut, Menu, Shield, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -61,6 +61,7 @@ export default function TopTelemetryBar({ title }: { title: string }) {
       <header className="sticky top-0 z-20 flex h-14 items-center gap-2.5 border-b border-line bg-panel/95 px-3 sm:px-4 backdrop-blur print:hidden">
         <button
           type="button"
+          data-tour="nav-menu"
           onClick={() => setDrawerOpen(true)}
           className="btn min-h-[36px] px-2.5"
           aria-label="Open menu"
@@ -82,6 +83,7 @@ export default function TopTelemetryBar({ title }: { title: string }) {
         {profile.role === "owner" ? (
           <button
             type="button"
+            data-tour="plan-badge"
             onClick={() => setPlanOpen(true)}
             className="num hidden rounded border border-ok/30 bg-ok/10 px-2 py-0.5 text-[10px] font-semibold text-ok hover:border-ok md:inline-flex items-center gap-1"
             title="Manage Subscription & Plans"
@@ -105,6 +107,15 @@ export default function TopTelemetryBar({ title }: { title: string }) {
           </div>
           <span className="num hidden pl-2 text-xs text-muted xl:inline">{clock}</span>
           <span className="hidden text-xs text-muted xl:inline">· {profile.full_name}</span>
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent("kargo:replay-tour"))}
+            className="btn min-h-[36px] px-2 text-xs text-muted hover:text-ok"
+            title="Start Setup Tour"
+            aria-label="Start Setup Tour"
+          >
+            <HelpCircle size={15} />
+          </button>
           <ThemeToggle />
           <button onClick={signOut} className="btn min-h-[36px] px-2.5" aria-label="Sign out">
             <LogOut size={15} />
