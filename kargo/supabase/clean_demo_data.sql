@@ -1,7 +1,10 @@
 -- Pre-Launch Full Cleanup Script (Database + Supabase Auth Users)
--- Safely skips any optional table that has not been migrated yet.
+-- Temporarily disables immutable triggers during cleanup, truncates all tables, clears auth.users, then re-enables triggers.
 
 begin;
+
+alter table if exists stock_ledger disable trigger all;
+alter table if exists security_audit_logs disable trigger all;
 
 do $$
 declare
@@ -45,5 +48,8 @@ begin
 end $$;
 
 delete from auth.users;
+
+alter table if exists stock_ledger enable trigger all;
+alter table if exists security_audit_logs enable trigger all;
 
 commit;

@@ -23,9 +23,9 @@ begin
   end if;
 
   -- Preserve append-only ledger history by attributing deleted employee entries to the Owner
-  alter table stock_ledger disable trigger trg_ledger_no_update;
+  alter table stock_ledger disable trigger all;
   update stock_ledger set created_by = p_owner_id where created_by = p_user_id;
-  alter table stock_ledger enable trigger trg_ledger_no_update;
+  alter table stock_ledger enable trigger all;
 
   -- Reassign operational references so historical stock/box records remain intact
   update stock_boxes set gate_by = p_owner_id where gate_by = p_user_id;
