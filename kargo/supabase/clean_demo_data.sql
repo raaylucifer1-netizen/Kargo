@@ -3,8 +3,8 @@
 
 begin;
 
-alter table if exists stock_ledger disable trigger all;
-alter table if exists security_audit_logs disable trigger all;
+alter table if exists stock_ledger disable trigger user;
+alter table if exists security_audit_logs disable trigger user;
 
 do $$
 declare
@@ -49,7 +49,7 @@ end $$;
 
 delete from auth.users;
 
-alter table if exists stock_ledger enable trigger all;
-alter table if exists security_audit_logs enable trigger all;
+alter table if exists stock_ledger enable trigger user;
+alter table if exists security_audit_logs enable trigger user;
 
 commit;
