@@ -26,7 +26,12 @@ export default function TopTelemetryBar({ title }: { title: string }) {
   async function signOut() {
     await createClient().auth.signOut({ scope: "local" }).catch(() => {});
     localStorage.removeItem("wos.session.v1");
-    if (window.location.hostname === "localhost") {
+    const isNativeOrLocal =
+      window.location.hostname === "localhost" ||
+      window.location.protocol === "capacitor:" ||
+      window.location.protocol === "tauri:" ||
+      Boolean((window as { Capacitor?: unknown }).Capacitor);
+    if (isNativeOrLocal) {
       window.location.assign("/login");
     } else {
       window.location.assign("https://kargospartans.vercel.app/?logout=1");

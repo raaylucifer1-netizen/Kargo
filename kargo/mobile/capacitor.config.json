@@ -3,15 +3,10 @@
   "appName": "KARGO",
   "webDir": "www",
   "server": {
-    "url": "https://kargospartans.vercel.app",
-    "cleartext": false,
+    "androidScheme": "https",
     "allowNavigation": [
-      "kargospartans.vercel.app",
-      "kargoowner.vercel.app",
-      "kargomanager.vercel.app",
-      "kargosupervisor.vercel.app",
-      "kargogate.vercel.app",
-      "*.supabase.co"
+      "*.supabase.co",
+      "kargo-sand.vercel.app"
     ]
   },
   "android": {

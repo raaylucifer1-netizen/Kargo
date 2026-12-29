@@ -1,11 +1,43 @@
-import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+"use client";
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+import { createClient } from "@/lib/supabase/client";
 import { ROLE_HOME, type Role } from "@/types/wms";
 
-export default async function Home() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-  const { data } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
-  redirect(data ? ROLE_HOME[data.role as Role] : "/login?error=no-profile");
+export default function Home() {
+  const router = useRouter();
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const supabase = createClient();
+      const { data } = await supabase.auth.getSession();
+      let sess = data.session;
+      if (!sess) {
+        if (!cancelled) router.replace("/login");
+        return;
+      }
+      if ((sess.expires_at ?? 0) * 1000 < Date.now() + 60_000) {
+        const { data: ref } = await supabase.auth.refreshSession();
+        if (ref.session) sess = ref.session;
+      }
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", sess.user.id)
+        .maybeSingle();
+      if (!cancelled) {
+        router.replace(profile ? ROLE_HOME[profile.role as Role] : "/login?error=no-profile");
+      }
+    })().catch(() => {
+      if (!cancelled) router.replace("/login");
+    });
+    return () => { cancelled = true; };
+  }, [router]);
+
+  return (
+    <main className="min-h-screen grid place-items-center bg-canvas text-xs font-mono text-ok">
+      Loading KARGO...
+    </main>
+  );
 }

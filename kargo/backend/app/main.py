@@ -9,6 +9,7 @@ app = FastAPI(title="KARGO Warehouse API")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_list,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$|^capacitor://localhost$|^tauri://localhost$",
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
