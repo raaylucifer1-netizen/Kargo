@@ -30,9 +30,9 @@ export default function OwnerAnalyticsPanel({ warehouseId, version }: { warehous
 
   return (
     <section className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-4">
-        <KpiCard label="Total Revenue" value={`₹${qty(data.total_revenue)}`} tone="text-ok" />
-        <KpiCard label="Net Profit" value={`₹${qty(data.total_profit)}`} tone={data.total_profit >= 0 ? "text-ok" : "text-crit"} />
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+        <KpiCard label="Total Revenue" value={`₹${qty(data.total_revenue)}`} tone="text-ok" spark />
+        <KpiCard label="Net Profit" value={`₹${qty(data.total_profit)}`} tone={data.total_profit >= 0 ? "text-ok" : "text-crit"} spark />
         <KpiCard label="Margin / Discount" value={`${margin.toFixed(1)}% · ₹${qty(data.total_discount)}`} />
         <KpiCard label="Total Bills" value={data.total_bills} />
       </div>

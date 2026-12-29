@@ -4,12 +4,12 @@
 
 :root {
   color-scheme: dark;
-  --kg-bg: #09090b;
-  --kg-panel: #111114;
-  --kg-field: #18181b;
-  --kg-border: #27272a;
-  --kg-ink: #fafafa;
-  --kg-muted: #a1a1aa;
+  --kg-bg: #0b0f14;
+  --kg-panel: #111720;
+  --kg-field: #161e29;
+  --kg-border: #1e293b;
+  --kg-ink: #f8fafc;
+  --kg-muted: #94a3b8;
 }
 
 :root[data-theme="light"] {

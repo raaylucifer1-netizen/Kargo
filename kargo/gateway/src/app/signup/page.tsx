@@ -1,9 +1,10 @@
 "use client";
 
-import { ArrowLeft, KeyRound, Mail, ShieldCheck, UserPlus } from "lucide-react";
+import { ArrowLeft, KeyRound, Mail, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import HoldPasswordInput from "@/components/HoldPasswordInput";
+import KargoLogo from "@/components/KargoLogo";
 import ThemeToggle from "@/components/ThemeToggle";
 import TurnstileWidget, { TURNSTILE_ENABLED } from "@/components/TurnstileWidget";
 import { createClient } from "@/lib/supabase/client";
@@ -122,7 +123,7 @@ export default function KargoSignupPage() {
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <h1 className="flex items-center gap-2 font-mono text-xl font-bold tracking-wider">
-              <ShieldCheck className="text-emerald-500" size={20} /> KARGO
+              <KargoLogo size={28} /> KARGO
             </h1>
             <Link href="/" className="inline-flex items-center gap-1 text-xs hover:opacity-80" style={{ color: "var(--kg-muted)" }}>
               <ArrowLeft size={13} /> Back to Sign in

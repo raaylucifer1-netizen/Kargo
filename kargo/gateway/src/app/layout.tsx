@@ -3,15 +3,15 @@ import InstallAppPrompt from "@/components/InstallAppPrompt";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "KARGO — Warehouse OS Gateway",
-  description: "Unified sign-in and ecosystem routing for KARGO Warehouse portals",
+  title: "KARGO | Warehouse Operations",
+  description: "Unified sign-in and routing for KARGO Warehouse Operations & Logistics",
   manifest: "/manifest.json",
-  icons: { icon: "/icon.svg", apple: "/icon.svg" },
+  icons: { icon: "/icon.svg", shortcut: "/icon.svg", apple: "/icon.svg" },
   appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "KARGO" },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#09090b",
+  themeColor: "#0B0F14",
   width: "device-width",
   initialScale: 1,
 };

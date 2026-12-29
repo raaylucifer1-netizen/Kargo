@@ -1,8 +1,9 @@
 "use client";
-import { Shield, UserCheck } from "lucide-react";
+import { UserCheck } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import HoldPasswordInput from "@/components/ui/HoldPasswordInput";
+import KargoLogo from "@/components/ui/KargoLogo";
 import { api } from "@/lib/api";
 
 interface InviteInfo { role: string; warehouse_name: string; owner_name: string }
@@ -53,7 +54,7 @@ export default function JoinPage() {
     <main className="grid min-h-screen place-items-center p-4">
       <form onSubmit={submit} className="panel w-full max-w-md space-y-4 p-6">
         <div className="space-y-1">
-          <h1 className="flex items-center gap-2 font-mono text-xl font-bold tracking-wider"><Shield className="text-ok" size={20} /> KARGO</h1>
+          <h1 className="flex items-center gap-2 font-mono text-xl font-bold tracking-wider"><KargoLogo size={26} /> KARGO</h1>
           {info ? (
             <p className="text-xs text-muted">
               Invited by <span className="text-ink font-semibold">{info.owner_name}</span> as{" "}

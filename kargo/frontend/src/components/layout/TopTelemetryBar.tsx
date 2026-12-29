@@ -1,9 +1,10 @@
 "use client";
-import { Crown, HelpCircle, Lock, LogOut, Menu, Shield, X } from "lucide-react";
+import { Crown, HelpCircle, Lock, LogOut, Menu, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import PlanUpgradeModal from "@/components/owner/PlanUpgradeModal";
+import KargoLogo from "@/components/ui/KargoLogo";
 import { TZ } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
 import { useSession } from "./AppShell";
@@ -79,14 +80,18 @@ export default function TopTelemetryBar({ title }: { title: string }) {
         </button>
 
         <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-          <Shield size={16} className="shrink-0 text-ok" />
+          <KargoLogo size={24} />
           <span className="font-mono text-xs sm:text-sm font-bold tracking-wider">KARGO</span>
-          <span className="text-line">/</span>
-          <span className="truncate text-xs sm:text-sm font-medium text-muted">{title}</span>
+          <span className="hidden sm:inline-flex items-center rounded border border-ok/30 bg-ok/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-ok">
+            WAREHOUSE OPERATIONS
+          </span>
+          <span className="text-line sm:hidden">/</span>
+          <span className="truncate text-xs font-medium text-muted sm:hidden">{title}</span>
         </div>
 
-        <span className="num hidden truncate rounded border border-line bg-field px-2 py-0.5 text-[11px] text-muted lg:inline">
-          {site}
+        <span className="num hidden truncate rounded border border-line bg-field px-2 py-0.5 text-[11px] text-muted lg:inline-flex items-center gap-1.5">
+          <span className="h-1.5 w-1.5 rounded-full bg-ok animate-pulse" />
+          LIVE &middot; {site}
         </span>
 
         {profile.role === "owner" ? (
@@ -146,7 +151,7 @@ export default function TopTelemetryBar({ title }: { title: string }) {
             <div className="space-y-4">
               <div className="flex items-center justify-between border-b border-line pb-3">
                 <div className="flex items-center gap-2">
-                  <Shield size={18} className="text-ok" />
+                  <KargoLogo size={24} />
                   <span className="font-mono text-base font-bold tracking-wider">KARGO</span>
                 </div>
                 <button type="button" onClick={() => setDrawerOpen(false)} className="btn min-h-[34px] px-2" aria-label="Close menu">

@@ -4,6 +4,7 @@ import SpotlightTour, { type TourStep } from "@/components/ui/SpotlightTour";
 import { api } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
 import type { Profile, Warehouse } from "@/types/wms";
+import MobileBottomNav from "./MobileBottomNav";
 import OfflineSyncBanner from "./OfflineSyncBanner";
 import TopTelemetryBar from "./TopTelemetryBar";
 
@@ -110,7 +111,8 @@ export default function AppShell({ title, children }: { title: string; children:
     <Ctx.Provider value={session}>
       <TopTelemetryBar title={title} />
       <OfflineSyncBanner />
-      <main className="mx-auto max-w-7xl space-y-3 sm:space-y-4 p-2.5 sm:p-4">{children}</main>
+      <main className="mx-auto max-w-7xl space-y-3 sm:space-y-4 p-2.5 pb-20 sm:p-4 md:pb-6">{children}</main>
+      <MobileBottomNav />
       <SpotlightTour storageKey={`kargo.tour.v2.topbar.${session.profile.id}`} steps={tourSteps} />
     </Ctx.Provider>
   );

@@ -4,6 +4,7 @@ import { ArrowRight, Boxes, HelpCircle, KeyRound, Lock, LogIn, Mail, ShieldCheck
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import HoldPasswordInput from "@/components/HoldPasswordInput";
+import KargoLogo from "@/components/KargoLogo";
 import SpotlightTour, { type TourStep } from "@/components/SpotlightTour";
 import ThemeToggle from "@/components/ThemeToggle";
 import TurnstileWidget, { TURNSTILE_ENABLED } from "@/components/TurnstileWidget";
@@ -334,16 +335,16 @@ export default function KargoGatewayPage() {
           style={{ backgroundColor: "var(--kg-panel)", borderColor: "var(--kg-border)" }}
         >
           <div className="flex items-center justify-between md:block md:space-y-4">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-500 text-[10px] sm:text-xs font-mono tracking-wider">
-              <ShieldCheck size={13} />
-              KARGO ECOSYSTEM
+            <div className="flex items-center gap-2.5">
+              <KargoLogo size={36} />
+              <div>
+                <h1 className="font-mono text-xl sm:text-2xl font-bold tracking-widest">KARGO</h1>
+                <p className="text-[10px] font-mono uppercase tracking-wider text-emerald-500">Warehouse Operations</p>
+              </div>
             </div>
-            <div>
-              <h1 className="font-mono text-xl sm:text-3xl font-bold tracking-widest">KARGO</h1>
-              <p className="hidden md:block mt-1.5 text-sm leading-relaxed" style={{ color: "var(--kg-muted)" }}>
-                Single gateway for your Warehouse network. Sign in once and go straight to your dedicated portal.
-              </p>
-            </div>
+            <p className="hidden md:block text-sm leading-relaxed" style={{ color: "var(--kg-muted)" }}>
+              Single gateway for your Warehouse network. Sign in once and go straight to your dedicated portal.
+            </p>
           </div>
 
           <div className="hidden md:block space-y-3 pt-4 border-t text-xs" style={{ borderColor: "var(--kg-border)", color: "var(--kg-muted)" }}>

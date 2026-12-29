@@ -18,12 +18,12 @@ export default function DeadStockPanel({ warehouseId, version }: { warehouseId?:
   }, [days, warehouseId, version]);
 
   return (
-    <section className="panel">
-      <div className="flex items-center gap-2 p-3">
-        <AlertTriangle size={16} className="text-warn" />
-        <h2 className="text-sm font-semibold">Dead stock: no OUT in {days} days</h2>
-        <span className="num text-warn">{rows.length}</span>
-        <select className="input ml-auto w-32" value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Window">
+    <section className="panel border-amber-500/40 bg-amber-500/5">
+      <div className="flex flex-wrap items-center gap-2 p-2.5 sm:p-3">
+        <AlertTriangle size={15} className="text-warn shrink-0" />
+        <h2 className="text-xs sm:text-sm font-semibold text-warn">ALERT: Dead stock (no OUT in {days} days)</h2>
+        <span className="num rounded bg-warn/20 px-1.5 py-0.5 text-xs font-bold text-warn">{rows.length}</span>
+        <select className="input ml-auto w-28" value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Window">
           {[30, 60, 90, 180].map((d) => <option key={d} value={d}>{d} days</option>)}
         </select>
       </div>

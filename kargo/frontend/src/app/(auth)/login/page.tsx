@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
-import { KeyRound, LogIn, Mail, Shield, ShieldCheck, UserPlus } from "lucide-react";
+import { KeyRound, LogIn, Mail, ShieldCheck, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import HoldPasswordInput from "@/components/ui/HoldPasswordInput";
+import KargoLogo from "@/components/ui/KargoLogo";
 import { api } from "@/lib/api";
 import { createClient } from "@/lib/supabase/client";
 import { ROLE_HOME, type Role } from "@/types/wms";
@@ -103,17 +104,13 @@ export default function LoginPage() {
 
   return (
     <main className="grid min-h-screen place-items-center p-4">
-      <div className="panel w-full max-w-sm space-y-5 p-6">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h1 className="flex items-center gap-2 font-mono text-xl font-bold tracking-wider"><Shield className="text-ok" size={20} /> KARGO</h1>
-            <p className="text-xs text-muted">{forgotStep === "none" ? "Warehouse Operations" : "Reset Password"}</p>
-          </div>
-          {forgotStep === "none" && (
-            <Link href="/signup" className="btn min-h-[34px] border-ok/60 px-2.5 text-xs text-ok">
-              <UserPlus size={14} /> New Account
-            </Link>
-          )}
+      <div className="panel w-full max-w-sm space-y-5 p-5 sm:p-6">
+        <div className="flex flex-col items-center text-center space-y-1.5">
+          <KargoLogo size={44} />
+          <h1 className="font-mono text-xl font-bold tracking-widest">KARGO</h1>
+          <p className="text-[11px] uppercase tracking-wider text-muted">
+            {forgotStep === "none" ? "Warehouse Operations · Mobile Suite" : "Reset Password"}
+          </p>
         </div>
 
         {notice && forgotStep === "none" && (
@@ -174,10 +171,15 @@ export default function LoginPage() {
               <HoldPasswordInput name="password" required autoComplete="current-password" />
             </div>
             {error && <p role="alert" className="text-sm text-crit">{error}</p>}
-            <button className="btn min-h-[48px] w-full border-ok text-ok" disabled={busy}><LogIn size={17} />{busy ? "Signing in" : "Sign in"}</button>
-            <p className="text-center text-xs text-muted">
-              New business? <Link href="/signup" className="text-ok hover:underline">Create Owner Account</Link>
-            </p>
+            <button className="w-full min-h-[46px] rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-zinc-950 font-semibold text-sm flex items-center justify-center gap-2 transition" disabled={busy}><LogIn size={17} />{busy ? "Signing in..." : "Sign In"}</button>
+            <div className="flex items-center justify-between text-xs pt-1">
+              <Link href="/signup" className="inline-flex items-center gap-1 text-ok hover:underline">
+                <UserPlus size={13} /> Create Account
+              </Link>
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-muted">
+                <span className="h-1.5 w-1.5 rounded-full bg-ok" /> Server Connected
+              </span>
+            </div>
           </form>
         )}
       </div>
