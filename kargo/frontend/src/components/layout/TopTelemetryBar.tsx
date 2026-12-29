@@ -99,7 +99,12 @@ export default function TopTelemetryBar({ title }: { title: string }) {
         <nav className="ml-auto flex items-center gap-1.5">
           <div className="hidden md:flex items-center gap-1">
             {navItems.map((item) => (
-              <Link key={item.href} href={item.href} className={linkCls(item.href)}>
+              <Link
+                key={item.href}
+                href={item.href}
+                data-tour={`nav-item-${item.href.replace("/", "")}`}
+                className={linkCls(item.href)}
+              >
                 {item.label}
                 {item.locked && <Lock size={10} className="inline ml-1 opacity-70" />}
               </Link>

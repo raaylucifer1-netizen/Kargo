@@ -23,7 +23,12 @@ export default function SpotlightTour({
   const [vp, setVp] = useState({ w: 1200, h: 800 });
 
   const startTour = useCallback(() => {
-    const available = steps.filter((s) => document.querySelector(s.selector));
+    const available = steps.filter((s) => {
+      const el = document.querySelector(s.selector);
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
     if (available.length === 0) return;
     setActiveSteps(available);
     setIdx(0);
