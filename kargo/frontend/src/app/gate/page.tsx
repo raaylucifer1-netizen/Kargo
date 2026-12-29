@@ -241,28 +241,28 @@ function GateFloor() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <div className="grid grid-cols-2 gap-3">
-        <button data-tour="gate-in-btn" type="button" onClick={() => startGateAction("IN")} className="btn min-h-[68px] border-2 border-ok text-base text-ok">
-          <Plus size={20} /> Gate Stock IN
+    <div className="mx-auto max-w-2xl space-y-3 sm:space-y-4">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3">
+        <button data-tour="gate-in-btn" type="button" onClick={() => startGateAction("IN")} className="btn min-h-[48px] sm:min-h-[60px] border-ok text-xs sm:text-sm font-semibold text-ok">
+          <Plus size={17} /> Gate Stock IN
         </button>
-        <button data-tour="gate-out-btn" type="button" onClick={() => startGateAction("OUT")} className="btn min-h-[68px] border-2 border-out text-base text-out">
-          <Minus size={20} /> Gate Stock OUT
+        <button data-tour="gate-out-btn" type="button" onClick={() => startGateAction("OUT")} className="btn min-h-[48px] sm:min-h-[60px] border-out text-xs sm:text-sm font-semibold text-out">
+          <Minus size={17} /> Gate Stock OUT
         </button>
-        <button data-tour="gate-dmg-btn" type="button" onClick={() => startGateAction("DAMAGE")} className="btn min-h-[68px] border-2 border-crit text-base text-crit">
-          <AlertTriangle size={20} /> Report Damage
+        <button data-tour="gate-dmg-btn" type="button" onClick={() => startGateAction("DAMAGE")} className="btn min-h-[48px] sm:min-h-[60px] border-crit text-xs sm:text-sm font-semibold text-crit">
+          <AlertTriangle size={17} /> Report Damage
         </button>
         {hasInspection ? (
           <>
-            <button data-tour="gate-putaway-btn" type="button" onClick={startPutaway} className="btn min-h-[68px] border-2 border-ink text-base">
-              <MapPin size={20} /> Shelf Put-Away (IN)
+            <button data-tour="gate-putaway-btn" type="button" onClick={startPutaway} className="btn min-h-[48px] sm:min-h-[60px] border-ink text-xs sm:text-sm font-semibold">
+              <MapPin size={17} /> Shelf Put-Away (IN)
             </button>
-            <button type="button" onClick={startOutPick} className="btn col-span-2 min-h-[56px] border-2 border-out/70 text-base text-out">
-              <MapPin size={20} /> Shelf Pick for Stock OUT (Step 1)
+            <button type="button" onClick={startOutPick} className="btn col-span-2 min-h-[44px] sm:min-h-[52px] border-out/70 text-xs sm:text-sm font-semibold text-out">
+              <MapPin size={17} /> Shelf Pick for Stock OUT (Step 1)
             </button>
           </>
         ) : (
-          <div className="panel flex items-center justify-center p-3 text-center text-xs text-muted">
+          <div className="panel flex items-center justify-center p-2.5 text-center text-[11px] text-muted">
             Tier 1 Direct Gate Mode — Stock IN/OUT posts directly
           </div>
         )}

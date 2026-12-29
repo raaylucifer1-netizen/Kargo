@@ -32,21 +32,23 @@ function Operations() {
   const low = stock.filter((s) => s.is_low_stock).length;
   return (
     <>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
         <KpiCard label="Total active SKUs" value={materials.length} />
         <KpiCard label="Low-stock alerts" value={low} tone={low ? "text-crit" : "text-ink"} />
-        <KpiCard label="Today IN / OUT entries" value={<><span className="text-ok">{counts.in}</span> / <span className="text-out">{counts.out}</span></>} />
+        <div className="col-span-2 sm:col-span-1">
+          <KpiCard label="Today IN / OUT entries" value={<><span className="text-ok">{counts.in}</span> / <span className="text-out">{counts.out}</span></>} />
+        </div>
       </div>
       {error && <p role="alert" className="text-sm text-crit">{error}</p>}
-      <div data-tour="mgr-tabs" className="flex flex-wrap gap-2">
+      <div data-tour="mgr-tabs" className="flex gap-1.5 overflow-x-auto pb-1">
         {(["inventory", "replenishment", "transfers", "ledger", "employees"] as const).map((t) => (
-          <button key={t} className={`btn capitalize ${tab === t ? "border-ink" : "text-muted"}`} onClick={() => setTab(t)}>
+          <button key={t} className={`btn capitalize text-xs ${tab === t ? "border-ink" : "text-muted"}`} onClick={() => setTab(t)}>
             {t === "employees" ? "Employees List" : t}
           </button>
         ))}
-        <button data-tour="mgr-employees-btn" className={`btn ml-auto ${tab === "employees" ? "border-ok text-ok" : ""}`} onClick={() => setTab("employees")}><Users size={16} /> Employees</button>
-        <button data-tour="mgr-scan-btn" className="btn" onClick={() => setScanning(true)}><Camera size={16} /> Scan</button>
-        <button data-tour="mgr-materials-btn" className="btn" onClick={() => setModal(true)}><PackagePlus size={16} /> Materials</button>
+        <button data-tour="mgr-employees-btn" className={`btn ml-auto text-xs ${tab === "employees" ? "border-ok text-ok" : ""}`} onClick={() => setTab("employees")}><Users size={14} /> Employees</button>
+        <button data-tour="mgr-scan-btn" className="btn text-xs" onClick={() => setScanning(true)}><Camera size={14} /> Scan</button>
+        <button data-tour="mgr-materials-btn" className="btn text-xs" onClick={() => setModal(true)}><PackagePlus size={14} /> Materials</button>
       </div>
       {tab === "inventory" && <LiveInventoryTable rows={stock} live={live} />}
       <ReplenishmentPanel version={version} onDispatched={reload} showTable={tab === "replenishment"} />

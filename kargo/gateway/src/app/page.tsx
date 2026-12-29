@@ -247,27 +247,27 @@ export default function KargoGatewayPage() {
   }
 
   return (
-    <main className="min-h-screen flex flex-col items-center justify-center p-4">
+    <main className="min-h-screen flex flex-col items-center justify-center p-3 sm:p-4">
       <ThemeToggle />
-      <div className="w-full max-w-4xl grid gap-6 md:grid-cols-5 items-stretch">
+      <div className="w-full max-w-4xl grid gap-3 sm:gap-6 md:grid-cols-5 items-stretch">
         <section
-          className="md:col-span-2 rounded-2xl border p-6 flex flex-col justify-between space-y-6"
+          className="md:col-span-2 rounded-xl sm:rounded-2xl border p-4 sm:p-6 flex flex-col justify-between space-y-3 sm:space-y-6"
           style={{ backgroundColor: "var(--kg-panel)", borderColor: "var(--kg-border)" }}
         >
-          <div className="space-y-4">
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-500 text-xs font-mono tracking-wider">
-              <ShieldCheck size={14} />
+          <div className="flex items-center justify-between md:block md:space-y-4">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-500 text-[10px] sm:text-xs font-mono tracking-wider">
+              <ShieldCheck size={13} />
               KARGO ECOSYSTEM
             </div>
             <div>
-              <h1 className="font-mono text-3xl font-bold tracking-widest">KARGO</h1>
-              <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--kg-muted)" }}>
+              <h1 className="font-mono text-xl sm:text-3xl font-bold tracking-widest">KARGO</h1>
+              <p className="hidden md:block mt-1.5 text-sm leading-relaxed" style={{ color: "var(--kg-muted)" }}>
                 Single gateway for your Warehouse network. Sign in once and go straight to your dedicated portal.
               </p>
             </div>
           </div>
 
-          <div className="space-y-3 pt-4 border-t text-xs" style={{ borderColor: "var(--kg-border)", color: "var(--kg-muted)" }}>
+          <div className="hidden md:block space-y-3 pt-4 border-t text-xs" style={{ borderColor: "var(--kg-border)", color: "var(--kg-muted)" }}>
             <div className="flex items-start gap-2.5">
               <Boxes size={15} className="text-emerald-500 shrink-0 mt-0.5" />
               <div>
@@ -279,12 +279,12 @@ export default function KargoGatewayPage() {
         </section>
 
         <section
-          className="md:col-span-3 rounded-2xl border p-6 sm:p-8 flex flex-col justify-center"
+          className="md:col-span-3 rounded-xl sm:rounded-2xl border p-4 sm:p-8 flex flex-col justify-center"
           style={{ backgroundColor: "var(--kg-panel)", borderColor: "var(--kg-border)" }}
         >
-          <div className="mb-6">
-            <h2 className="text-xl font-semibold">Sign in to KARGO</h2>
-            <p className="text-xs mt-1" style={{ color: "var(--kg-muted)" }}>
+          <div className="mb-4 sm:mb-6">
+            <h2 className="text-lg sm:text-xl font-semibold">Sign in to KARGO</h2>
+            <p className="text-[11px] sm:text-xs mt-0.5 sm:mt-1" style={{ color: "var(--kg-muted)" }}>
               Enter your email and password to open your portal.
             </p>
           </div>

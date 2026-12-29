@@ -110,7 +110,7 @@ export default function AppShell({ title, children }: { title: string; children:
     <Ctx.Provider value={session}>
       <TopTelemetryBar title={title} />
       <OfflineSyncBanner />
-      <main className="mx-auto max-w-7xl space-y-4 p-4">{children}</main>
+      <main className="mx-auto max-w-7xl space-y-3 sm:space-y-4 p-2.5 sm:p-4">{children}</main>
       <SpotlightTour storageKey={`kargo.tour.v2.topbar.${session.profile.id}`} steps={tourSteps} />
     </Ctx.Provider>
   );

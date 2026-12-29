@@ -34,23 +34,23 @@ function Control() {
           <option value="">All Warehouses</option>
           {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.location}</option>)}
         </select>
-        <div className="grid grid-cols-2 gap-2 sm:ml-auto sm:flex sm:flex-wrap">
-          <button data-tour="owner-employees-btn" className={`btn text-xs sm:text-sm ${tab === "employees" ? "border-ok text-ok" : ""}`} onClick={() => setTab("employees")}><Users size={15} /> Employees List</button>
-          <button data-tour="owner-add-staff-btn" className="btn text-xs sm:text-sm" onClick={() => setStaffModal(true)}><UserPlus size={15} /> Add Staff</button>
-          <button data-tour="owner-hubs-btn" className="btn text-xs sm:text-sm" onClick={() => setLocModal(true)}><Building2 size={15} /> Hubs</button>
-          <button data-tour="owner-adjust-btn" className="btn border-warn text-warn text-xs sm:text-sm" onClick={() => setModal(true)}><SlidersHorizontal size={15} /> Adjust</button>
+        <div className="flex flex-wrap gap-1.5 sm:ml-auto">
+          <button data-tour="owner-employees-btn" className={`btn text-xs ${tab === "employees" ? "border-ok text-ok" : ""}`} onClick={() => setTab("employees")}><Users size={14} /> Employees</button>
+          <button data-tour="owner-add-staff-btn" className="btn text-xs" onClick={() => setStaffModal(true)}><UserPlus size={14} /> Add Staff</button>
+          <button data-tour="owner-hubs-btn" className="btn text-xs" onClick={() => setLocModal(true)}><Building2 size={14} /> Hubs</button>
+          <button data-tour="owner-adjust-btn" className="btn border-warn text-warn text-xs" onClick={() => setModal(true)}><SlidersHorizontal size={14} /> Adjust</button>
           <button
             data-tour="owner-backup-btn"
-            className="btn border-ok/50 text-ok text-xs sm:text-sm"
+            className="btn border-ok/50 text-ok text-xs"
             onClick={() => api.download("/api/auth/export-backup", `kargo-backup-${today()}.json`)}
             title="Download full organization backup (JSON)"
           >
-            <Download size={15} /> Backup
+            <Download size={14} /> Backup
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+      <div className="flex gap-1.5 overflow-x-auto pb-1">
         {([
           ["overview", "Overview & Profit"],
           ["employees", "Employees List"],
@@ -58,7 +58,7 @@ function Control() {
           ["audit", "Activity Log"],
           ["security", "Security Log"],
         ] as const).map(([key, label]) => (
-          <button key={key} className={`btn ${tab === key ? "border-ink" : "text-muted"}`} onClick={() => setTab(key)}>
+          <button key={key} className={`btn text-xs ${tab === key ? "border-ink" : "text-muted"}`} onClick={() => setTab(key)}>
             {label}
           </button>
         ))}

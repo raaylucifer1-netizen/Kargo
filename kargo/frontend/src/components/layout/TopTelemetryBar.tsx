@@ -58,22 +58,22 @@ export default function TopTelemetryBar({ title }: { title: string }) {
 
   return (
     <>
-      <header className="sticky top-0 z-20 flex h-14 items-center gap-2.5 border-b border-line bg-panel/95 px-3 sm:px-4 backdrop-blur print:hidden">
+      <header className="sticky top-0 z-20 flex h-12 sm:h-14 items-center gap-2 border-b border-line bg-panel/95 px-2.5 sm:px-4 backdrop-blur print:hidden">
         <button
           type="button"
           data-tour="nav-menu"
           onClick={() => setDrawerOpen(true)}
-          className="btn min-h-[36px] px-2.5"
+          className="btn min-h-[32px] sm:min-h-[36px] px-2"
           aria-label="Open menu"
         >
-          <Menu size={17} />
+          <Menu size={16} />
         </button>
 
-        <div className="flex min-w-0 items-center gap-2">
-          <Shield size={18} className="shrink-0 text-ok" />
-          <span className="font-mono text-sm font-bold tracking-wider">KARGO</span>
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+          <Shield size={16} className="shrink-0 text-ok" />
+          <span className="font-mono text-xs sm:text-sm font-bold tracking-wider">KARGO</span>
           <span className="text-line">/</span>
-          <span className="truncate text-sm font-medium text-muted">{title}</span>
+          <span className="truncate text-xs sm:text-sm font-medium text-muted">{title}</span>
         </div>
 
         <span className="num hidden truncate rounded border border-line bg-field px-2 py-0.5 text-[11px] text-muted lg:inline">
@@ -115,15 +115,15 @@ export default function TopTelemetryBar({ title }: { title: string }) {
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent("kargo:replay-tour"))}
-            className="btn min-h-[36px] px-2 text-xs text-muted hover:text-ok"
+            className="btn min-h-[32px] sm:min-h-[36px] px-2 text-xs text-muted hover:text-ok"
             title="Start Setup Tour"
             aria-label="Start Setup Tour"
           >
-            <HelpCircle size={15} />
+            <HelpCircle size={14} />
           </button>
           <ThemeToggle />
-          <button onClick={signOut} className="btn min-h-[36px] px-2.5" aria-label="Sign out">
-            <LogOut size={15} />
+          <button onClick={signOut} className="btn min-h-[32px] sm:min-h-[36px] px-2" aria-label="Sign out">
+            <LogOut size={14} />
           </button>
         </nav>
       </header>
