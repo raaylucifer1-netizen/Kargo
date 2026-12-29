@@ -2,7 +2,7 @@
 
 import { ArrowRight, Boxes, HelpCircle, KeyRound, Lock, LogIn, Mail, ShieldCheck, UserPlus } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import HoldPasswordInput from "@/components/HoldPasswordInput";
 import SpotlightTour, { type TourStep } from "@/components/SpotlightTour";
 import ThemeToggle from "@/components/ThemeToggle";
@@ -63,8 +63,56 @@ export default function KargoGatewayPage() {
   const [mfaCode, setMfaCode] = useState("");
   const [mfaRole, setMfaRole] = useState("owner");
   const [mfaUid, setMfaUid] = useState("");
+  const [resuming, setResuming] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const supabase = createClient();
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("logout") === "1") {
+        await supabase.auth.signOut({ scope: "local" }).catch(() => {});
+        window.history.replaceState({}, "", "/");
+        if (!cancelled) setResuming(false);
+        return;
+      }
+
+      const { data } = await supabase.auth.getSession();
+      let sess = data.session;
+      if (!sess) {
+        if (!cancelled) setResuming(false);
+        return;
+      }
+
+      // Refresh token proactively if expired or close to expiry
+      const expiresAt = (sess.expires_at ?? 0) * 1000;
+      if (expiresAt < Date.now() + 60_000) {
+        const { data: refData } = await supabase.auth.refreshSession();
+        if (refData.session) sess = refData.session;
+      }
+
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", sess.user.id)
+        .maybeSingle();
+      const role = String(profile?.role || "owner").toLowerCase();
+
+      // If Owner/Manager already has an aal2 session, or Gate/Supervisor is signed in, resume directly
+      const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel().catch(() => ({ data: null }));
+      if ((role === "owner" || role === "manager") && aalData?.currentLevel !== "aal2") {
+        if (!cancelled) setResuming(false);
+        return;
+      }
+
+      await launchPortal(role, sess.access_token, sess.refresh_token, sess.user.id);
+    })().catch(() => {
+      if (!cancelled) setResuming(false);
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   async function launchPortal(role: string, accessToken: string, refreshToken: string, uid: string) {
     const target = ROLE_TARGETS[role] || ROLE_TARGETS.owner;
@@ -170,12 +218,24 @@ export default function KargoGatewayPage() {
       }
       const supabase = createClient();
       await supabase.auth.signOut({ scope: "local" }).catch(() => {});
-      const { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
+      const cleanEmail = email.trim().toLowerCase();
+      let { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
+        email: cleanEmail,
         password,
       });
 
+      // Handle mobile keyboard trailing-space mismatch with backend Strict(str_strip_whitespace=True)
+      if ((authErr || !authData.session) && password !== password.trim()) {
+        const retry = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password: password.trim(),
+        });
+        authData = retry.data;
+        authErr = retry.error;
+      }
+
       if (authErr || !authData.session) {
+        setTurnstileReset((n) => n + 1);
         setError(authErr?.message || "Invalid email or password");
         setBusy(false);
         return;
@@ -244,6 +304,16 @@ export default function KargoGatewayPage() {
       setError(err instanceof Error ? err.message : "Sign-in failed");
       setBusy(false);
     }
+  }
+
+  if (resuming) {
+    return (
+      <main className="min-h-screen flex items-center justify-center p-4">
+        <div className="rounded-xl border px-5 py-4 text-xs font-mono tracking-wider text-emerald-500" style={{ backgroundColor: "var(--kg-panel)", borderColor: "var(--kg-border)" }}>
+          Resuming your KARGO session...
+        </div>
+      </main>
+    );
   }
 
   return (

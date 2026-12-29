@@ -24,9 +24,13 @@ export default function TopTelemetryBar({ title }: { title: string }) {
   }, []);
 
   async function signOut() {
-    await createClient().auth.signOut();
+    await createClient().auth.signOut({ scope: "local" }).catch(() => {});
     localStorage.removeItem("wos.session.v1");
-    window.location.assign("/login");
+    if (window.location.hostname === "localhost") {
+      window.location.assign("/login");
+    } else {
+      window.location.assign("https://kargospartans.vercel.app/?logout=1");
+    }
   }
 
   const site = profile.role === "owner" ? "ALL SITES" : warehouses[0]?.name;

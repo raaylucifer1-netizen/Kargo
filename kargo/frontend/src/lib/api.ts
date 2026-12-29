@@ -18,12 +18,24 @@ export function query(params: Record<string, string | number | boolean | undefin
 }
 
 async function request(path: string, init: RequestInit = {}) {
-  const { data } = await createClient().auth.getSession();
+  const supabase = createClient();
+  const { data } = await supabase.auth.getSession();
   const base = process.env.NEXT_PUBLIC_API_URL ?? "";
-  const res = await fetch(`${base}${path}`, {
+  let token = data.session?.access_token ?? "";
+  let res = await fetch(`${base}${path}`, {
     ...init,
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token ?? ""}` },
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
   });
+  if (res.status === 401) {
+    const { data: refreshed } = await supabase.auth.refreshSession();
+    if (refreshed.session?.access_token) {
+      token = refreshed.session.access_token;
+      res = await fetch(`${base}${path}`, {
+        ...init,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      });
+    }
+  }
   if (!res.ok) {
     const body = await res.json().catch(() => null);
     const d = body?.detail;
