@@ -233,6 +233,7 @@ class AdminGrantPlanInput(Strict):
     billing_cycle: Literal["monthly", "annual", "quarterly_annual"] = "monthly"
     status: Literal["active", "trialing", "suspended"] = "active"
     reset_trial: bool = False
+    restricted_portals: list[Literal["owner", "manager", "supervisor", "gate"]] = []
 
 
 class PaymentVerifyInput(Strict):

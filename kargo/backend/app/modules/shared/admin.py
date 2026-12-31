@@ -242,6 +242,7 @@ async def list_owners_summary(
             "tier_name": plan["name"],
             "billing_cycle": sub.get("billing_cycle") or "monthly",
             "status": sub.get("status") or "trialing",
+            "restricted_portals": sub.get("restricted_portals") or [],
             "installment_stage": int(sub.get("installment_stage") or 1),
             "amount_paid_inr": float(sub.get("amount_paid_inr") or 0),
             "amount_remaining_inr": float(sub.get("amount_remaining_inr") or 0),
@@ -287,13 +288,21 @@ async def grant_owner_plan(
         "seat_limit": plan["seat_limit"],
         "warehouse_limit": plan["warehouse_limit"],
         "labels_daily_limit": plan["labels_daily_limit"],
-        "trial_uses_used": 0 if (body.reset_trial or body.tier != "free_trial") else 0,
-        "trial_uses_limit": 3 if body.tier == "free_trial" else None,
+        "trial_uses_used": 0,
+        "trial_uses_limit": 3 if body.tier == "free_trial" else 0,
+        "restricted_portals": list(body.restricted_portals),
         "current_period_end": (now + timedelta(days=days)).isoformat(),
         "updated_at": now.isoformat(),
     }
     try:
         await db.table("owner_subscriptions").upsert(payload).execute()
     except APIError as e:
-        raise HTTPException(400, f"Could not grant subscription: {e.message}")
-    return {"message": f"Granted {plan['name']} ({body.status}) to owner", "tier": plan["tier"]}
+        if "restricted_portals" in str(e.message):
+            payload.pop("restricted_portals", None)
+            try:
+                await db.table("owner_subscriptions").upsert(payload).execute()
+            except APIError as e2:
+                raise HTTPException(400, f"Could not grant subscription: {e2.message}")
+        else:
+            raise HTTPException(400, f"Could not grant subscription: {e.message}")
+    return {"message": f"Updated {plan['name']} ({body.status}) for owner", "tier": plan["tier"]}

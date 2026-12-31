@@ -143,6 +143,7 @@ async def get_owner_subscription(db: AsyncClient, owner_id: str) -> dict[str, An
             return {
                 **plan,
                 "status": row.get("status", "active"),
+                "restricted_portals": row.get("restricted_portals") or [],
                 "seat_limit": row.get("seat_limit") if row.get("seat_limit") is not None else plan["seat_limit"],
                 "warehouse_limit": row.get("warehouse_limit") if row.get("warehouse_limit") is not None else plan["warehouse_limit"],
                 "labels_daily_limit": row.get("labels_daily_limit") if row.get("labels_daily_limit") is not None else plan["labels_daily_limit"],
@@ -151,7 +152,7 @@ async def get_owner_subscription(db: AsyncClient, owner_id: str) -> dict[str, An
             }
     except APIError:
         pass
-    return {**TIER_CONFIG["tier_4"], "status": "active", "trial_uses_used": 0, "trial_uses_limit": None}
+    return {**TIER_CONFIG["tier_4"], "status": "active", "restricted_portals": [], "trial_uses_used": 0, "trial_uses_limit": None}
 
 
 async def check_and_consume_trial(db: AsyncClient, owner_id: str) -> None:

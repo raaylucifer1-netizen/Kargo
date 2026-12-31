@@ -23,6 +23,7 @@ interface OwnerSummary {
   tier_name: string;
   billing_cycle: "monthly" | "annual" | "quarterly_annual";
   status: string;
+  restricted_portals?: string[];
   installment_stage: number;
   amount_paid_inr: number;
   amount_remaining_inr: number;
@@ -87,6 +88,7 @@ export default function SuperAdminPage() {
   const [grantTier, setGrantTier] = useState<SubscriptionTier>("tier_4");
   const [grantCycle, setGrantCycle] = useState<"monthly" | "annual" | "quarterly_annual">("monthly");
   const [grantStatus, setGrantStatus] = useState<"active" | "trialing" | "suspended">("active");
+  const [grantRestricted, setGrantRestricted] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -288,10 +290,35 @@ export default function SuperAdminPage() {
           billing_cycle: grantCycle,
           status: grantStatus,
           reset_trial: grantTier === "free_trial",
+          restricted_portals: grantRestricted,
         }),
       });
       setNotice(res.message);
       setGrantTarget(null);
+      await loadVaultAndData(vaultToken);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
+  }
+
+  async function toggleSuspend(o: OwnerSummary) {
+    const nextStatus = o.status === "suspended" ? "active" : "suspended";
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await adminFetch<{ message: string }>(`/api/admin/owners/${o.owner_id}/grant-plan`, vaultToken, {
+        method: "POST",
+        body: JSON.stringify({
+          tier: o.tier,
+          billing_cycle: o.billing_cycle,
+          status: nextStatus,
+          reset_trial: false,
+          restricted_portals: o.restricted_portals ?? [],
+        }),
+      });
+      setNotice(res.message);
       await loadVaultAndData(vaultToken);
     } catch (err) {
       setError((err as Error).message);
@@ -578,12 +605,19 @@ export default function SuperAdminPage() {
                     <td className="td num font-bold text-ok">{o.staff_count}</td>
                     <td className="td num">{o.warehouse_count}</td>
                     <td className="td text-xs">
-                      <span className="num rounded border border-ok/40 bg-ok/10 px-1.5 py-0.5 text-[10px] font-semibold text-ok uppercase">
-                        {o.tier_name}
+                      <span className={`num rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                        o.status === "suspended" ? "border-crit/50 bg-crit/10 text-crit" : "border-ok/40 bg-ok/10 text-ok"
+                      }`}>
+                        {o.status === "suspended" ? "SUSPENDED" : o.tier_name}
                       </span>
                       <p className="mt-0.5 text-[11px] uppercase text-muted">
                         {o.billing_cycle.replace("_", " ")} · {o.status}
                       </p>
+                      {(o.restricted_portals?.length ?? 0) > 0 && (
+                        <p className="mt-0.5 text-[10px] text-warn">
+                          Restricted: {o.restricted_portals!.join(", ").toUpperCase()}
+                        </p>
+                      )}
                     </td>
                     <td className="td num text-xs">
                       <p className="text-ok">Paid: ₹{qty(o.amount_paid_inr)}</p>
@@ -593,18 +627,31 @@ export default function SuperAdminPage() {
                       {o.next_due_at && <p className="text-[10px] text-muted">Next: {stamp(o.next_due_at)}</p>}
                     </td>
                     <td className="td">
-                      <button
-                        type="button"
-                        className="btn min-h-[32px] border-ok/50 px-2.5 text-xs text-ok"
-                        onClick={() => {
-                          setGrantTarget(o);
-                          setGrantTier(o.tier);
-                          setGrantCycle(o.billing_cycle);
-                          setGrantStatus((o.status as "active" | "trialing" | "suspended") || "active");
-                        }}
-                      >
-                        <Crown size={13} /> Grant Plan
-                      </button>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          className="btn min-h-[32px] border-ok/50 px-2.5 text-xs text-ok"
+                          onClick={() => {
+                            setGrantTarget(o);
+                            setGrantTier(o.tier);
+                            setGrantCycle(o.billing_cycle);
+                            setGrantStatus((o.status as "active" | "trialing" | "suspended") || "active");
+                            setGrantRestricted(o.restricted_portals ?? []);
+                          }}
+                        >
+                          <Crown size={13} /> Manage Plan
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => toggleSuspend(o)}
+                          className={`btn min-h-[32px] px-2.5 text-xs ${
+                            o.status === "suspended" ? "border-ok/50 text-ok" : "border-crit/50 text-crit"
+                          }`}
+                        >
+                          {o.status === "suspended" ? "Activate" : "Suspend"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -654,6 +701,29 @@ export default function SuperAdminPage() {
                   <option value="suspended">Suspended</option>
                 </select>
               </label>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="label">Restrict Portal Access (Optional)</span>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                {(["owner", "manager", "supervisor", "gate"] as const).map((portal) => {
+                  const checked = grantRestricted.includes(portal);
+                  return (
+                    <label key={portal} className="flex items-center gap-2 rounded-lg border border-line bg-field px-2.5 py-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          setGrantRestricted((prev) =>
+                            e.target.checked ? [...prev, portal] : prev.filter((p) => p !== portal),
+                          );
+                        }}
+                      />
+                      <span className="uppercase font-mono">{portal}</span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="flex gap-2 pt-1">

@@ -134,6 +134,12 @@ async def get_current_user(
         get_owner_subscription(db, oid),
         db.table("warehouses").select("id").eq("owner_id", oid).execute(),
     )
+    if not is_super_admin and row.get("role") != "super_admin":
+        if sub.get("status") == "suspended":
+            raise HTTPException(403, "This KARGO workspace has been suspended by KARGO Admin. Contact support to restore access.")
+        restricted = sub.get("restricted_portals") or []
+        if row.get("role") in restricted:
+            raise HTTPException(403, f"Access to the {str(row.get('role')).upper()} portal has been restricted by KARGO Admin.")
     row["warehouse_ids"] = [w["id"] for w in (wh_res.data or [])]
     row["employee_code"] = code_map.get(row["id"], row.get("employee_code"))
     row["email"] = claims.get("email")
