@@ -10,6 +10,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 from supabase import AsyncClient
 
+from .cache import cache_get, cache_set
 from .config import get_settings
 from .database import get_db
 from .plans import get_owner_subscription
@@ -84,6 +85,9 @@ def decode_token(token: str) -> dict:
 
 
 async def owner_employee_code_map(db: AsyncClient, owner_id: str) -> dict[str, str]:
+    cached = cache_get(f"codes:{owner_id}")
+    if cached is not None:
+        return cached
     rows = (
         await db.table("profiles")
         .select("id,employee_code,created_at")
@@ -108,7 +112,32 @@ async def owner_employee_code_map(db: AsyncClient, owner_id: str) -> dict[str, s
             next_num += 1
         result[uid] = f"EMP-{next_num:04d}"
         used.add(next_num)
-    return result
+    return cache_set(f"codes:{owner_id}", result, ttl_seconds=30.0)
+
+
+async def list_all_auth_users(db: AsyncClient) -> list:
+    cached = cache_get("auth_users_all")
+    if cached is not None:
+        return cached
+    all_users: list = []
+    page = 1
+    while True:
+        batch = await db.auth.admin.list_users(page=page, per_page=1000)
+        if not batch:
+            break
+        all_users.extend(batch)
+        if len(batch) < 1000:
+            break
+        page += 1
+    return cache_set("auth_users_all", all_users, ttl_seconds=30.0)
+
+
+async def _owner_warehouse_ids(db: AsyncClient, oid: str) -> list[str]:
+    cached = cache_get(f"wh:{oid}")
+    if cached is not None:
+        return cached
+    wh_res = await db.table("warehouses").select("id").eq("owner_id", oid).execute()
+    return cache_set(f"wh:{oid}", [w["id"] for w in (wh_res.data or [])], ttl_seconds=30.0)
 
 
 async def get_current_user(
@@ -121,19 +150,24 @@ async def get_current_user(
         claims = await asyncio.to_thread(decode_token, creds.credentials)
     except jwt.PyJWTError:
         raise HTTPException(401, "Invalid or expired token")
-    res = await db.table("profiles").select("*").eq("id", claims["sub"]).execute()
-    if not res.data:
-        raise HTTPException(403, "No profile assigned to this account")
-    row = res.data[0]
+    uid = claims["sub"]
+    cached_prof = cache_get(f"prof:{uid}")
+    if cached_prof is not None:
+        row = dict(cached_prof)
+    else:
+        res = await db.table("profiles").select("*").eq("id", uid).execute()
+        if not res.data:
+            raise HTTPException(403, "No profile assigned to this account")
+        row = dict(cache_set(f"prof:{uid}", res.data[0], ttl_seconds=15.0))
     email = (claims.get("email") or "").strip().lower()
     admin_emails = {e.strip().lower() for e in (get_settings().SUPER_ADMIN_EMAILS or "").split(",") if e.strip()}
     is_super_admin = bool(email and email in admin_emails) or row.get("role") == "super_admin"
 
     oid = str(row.get("owner_id") or row["id"])
-    code_map, sub, wh_res = await asyncio.gather(
+    code_map, sub, wh_ids = await asyncio.gather(
         owner_employee_code_map(db, oid),
         get_owner_subscription(db, oid),
-        db.table("warehouses").select("id").eq("owner_id", oid).execute(),
+        _owner_warehouse_ids(db, oid),
     )
     if not is_super_admin and row.get("role") != "super_admin":
         if sub.get("status") == "suspended":
@@ -141,7 +175,7 @@ async def get_current_user(
         restricted = sub.get("restricted_portals") or []
         if row.get("role") in restricted:
             raise HTTPException(403, f"Access to the {str(row.get('role')).upper()} portal has been restricted by KARGO Admin.")
-    row["warehouse_ids"] = [w["id"] for w in (wh_res.data or [])]
+    row["warehouse_ids"] = wh_ids
     row["full_name"] = decrypt_pii(oid, row.get("full_name"))
     row["employee_code"] = code_map.get(row["id"], row.get("employee_code"))
     row["email"] = claims.get("email")

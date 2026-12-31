@@ -3,6 +3,8 @@ from fastapi import HTTPException
 from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
+from .cache import cache_get, cache_set, invalidate_owner_cache
+
 PAID_TIER_ORDER = ("tier_1", "tier_2", "tier_3", "tier_4")
 QUARTERLY_SPLITS = (0.40, 0.35, 0.25)  # Q1: 40% (Day 0), Q2: 35% (Day 90), Q3: 25% (Day 180), Q4: 0%
 
@@ -133,6 +135,9 @@ def resolve_plan(tier: str | None) -> dict[str, Any]:
 
 
 async def get_owner_subscription(db: AsyncClient, owner_id: str) -> dict[str, Any]:
+    cached = cache_get(f"sub:{owner_id}")
+    if cached is not None:
+        return cached
     try:
         res = await db.table("owner_subscriptions").select("*").eq("owner_id", owner_id).limit(1).execute()
         if res.data:
@@ -140,7 +145,7 @@ async def get_owner_subscription(db: AsyncClient, owner_id: str) -> dict[str, An
             plan = resolve_plan(row.get("tier"))
             used = int(row.get("trial_uses_used") or 0)
             limit = row.get("trial_uses_limit") if row.get("trial_uses_limit") is not None else plan.get("trial_uses_limit")
-            return {
+            return cache_set(f"sub:{owner_id}", {
                 **plan,
                 "status": row.get("status", "active"),
                 "restricted_portals": row.get("restricted_portals") or [],
@@ -149,7 +154,7 @@ async def get_owner_subscription(db: AsyncClient, owner_id: str) -> dict[str, An
                 "labels_daily_limit": row.get("labels_daily_limit") if row.get("labels_daily_limit") is not None else plan["labels_daily_limit"],
                 "trial_uses_used": used,
                 "trial_uses_limit": limit,
-            }
+            }, ttl_seconds=20.0)
     except APIError:
         pass
     return {**TIER_CONFIG["tier_4"], "status": "active", "restricted_portals": [], "trial_uses_used": 0, "trial_uses_limit": None}
@@ -172,6 +177,7 @@ async def check_and_consume_trial(db: AsyncClient, owner_id: str) -> None:
                 f"Free trial limit reached ({used}/{limit} uses). Please choose a subscription plan to continue.",
             )
         await db.table("owner_subscriptions").update({"trial_uses_used": used + 1}).eq("owner_id", owner_id).execute()
+        invalidate_owner_cache(owner_id)
     except HTTPException:
         raise
     except APIError:

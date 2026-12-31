@@ -12,10 +12,11 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
+from ...core.cache import invalidate_owner_cache
 from ...core.config import get_settings
 from ...core.database import get_db
 from ...core.plans import PAID_TIER_ORDER, TIER_CONFIG, quarterly_breakdown, resolve_plan
-from ...core.security import CurrentUser, get_current_user
+from ...core.security import CurrentUser, get_current_user, list_all_auth_users
 from ...schemas.wms import AdminGrantPlanInput, AdminVaultSetupInput, AdminVaultUnlockInput, AppReleaseCreateInput
 
 router = APIRouter(prefix="/api/admin", tags=["super-admin"])
@@ -146,7 +147,7 @@ async def admin_gateway_login(
     if not email or email not in admin_emails or not password:
         return {"matched": False}
 
-    users = await db.auth.admin.list_users()
+    users = await list_all_auth_users(db)
     target = next((u for u in users if (u.email or "").lower() == email), None)
     if not target:
         return {"matched": False}
@@ -197,7 +198,7 @@ async def list_owners_summary(
     ).data
     warehouses = (await db.table("warehouses").select("id,owner_id,name,location").execute()).data
     subs = (await db.table("owner_subscriptions").select("*").execute()).data
-    auth_users = await db.auth.admin.list_users()
+    auth_users = await list_all_auth_users(db)
 
     auth_map = {
         str(u.id): {
@@ -306,6 +307,7 @@ async def grant_owner_plan(
                 raise HTTPException(400, f"Could not grant subscription: {e2.message}")
         else:
             raise HTTPException(400, f"Could not grant subscription: {e.message}")
+    invalidate_owner_cache(oid)
     return {"message": f"Updated {plan['name']} ({body.status}) for owner", "tier": plan["tier"]}
 
 

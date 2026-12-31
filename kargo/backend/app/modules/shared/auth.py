@@ -17,11 +17,12 @@ from fastapi.security import HTTPAuthorizationCredentials
 from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
+from ...core.cache import invalidate_owner_cache, invalidate_profile_cache
 from ...core.config import get_settings
 from ...core.database import get_db
 from ...core.plans import PAID_TIER_ORDER, TIER_CONFIG, get_owner_subscription, resolve_plan
 from ...core.privacy import decrypt_pii, encrypt_pii
-from ...core.security import CurrentUser, bearer, decode_token, get_current_user, owner_employee_code_map, require_roles, validate_real_email
+from ...core.security import CurrentUser, bearer, decode_token, get_current_user, list_all_auth_users, owner_employee_code_map, require_roles, validate_real_email
 from ...schemas.wms import (
     ForgotPasswordResetInput, HandoffCreateInput, HandoffExchangeInput,
     InviteAccept, InviteCreate, LocationCreate, OAuthOwnerCompleteInput,
@@ -435,7 +436,7 @@ async def reset_forgotten_password(body: ForgotPasswordResetInput, request: Requ
     if datetime.fromisoformat(rec["expires_at"]) < datetime.now(timezone.utc) and not rec.get("verified_at"):
         raise HTTPException(400, "Verification code expired. Please request a new code.")
 
-    users = await db.auth.admin.list_users()
+    users = await list_all_auth_users(db)
     target_user = next((u for u in users if (u.email or "").lower() == email), None)
     if not target_user:
         raise HTTPException(404, "No account found with this email address.")
@@ -616,7 +617,9 @@ async def list_staff(user: CurrentUser = Depends(require_roles(["owner", "manage
         pq = pq.eq("warehouse_id", str(user.warehouse_id))
     profiles = (await pq.order("created_at", desc=True).execute()).data
     code_map = await owner_employee_code_map(db, oid)
-    users = await db.auth.admin.list_users()
+    invalidate_owner_cache(oid)
+    invalidate_profile_cache(str(uid))
+    users = await list_all_auth_users(db)
     user_map = {str(u.id): {"email": u.email, "last_sign_in_at": str(u.last_sign_in_at) if u.last_sign_in_at else None} for u in users}
     return [{**p, "full_name": decrypt_pii(oid, p.get("full_name")), "employee_code": code_map.get(p["id"], p.get("employee_code")), **user_map.get(p["id"], {"email": None, "last_sign_in_at": None})} for p in profiles]
 
@@ -652,6 +655,8 @@ async def create_staff(body: StaffCreate, request: Request, user: CurrentUser = 
     except APIError as e:
         raise HTTPException(400, f"Could not save staff profile: {e.message}")
     code_map = await owner_employee_code_map(db, oid)
+    invalidate_owner_cache(oid)
+    invalidate_profile_cache(str(uid))
     data = res.data[0]
     data["full_name"] = decrypt_pii(oid, data.get("full_name"))
     data["employee_code"] = code_map.get(data["id"], data.get("employee_code"))
@@ -906,6 +911,8 @@ async def accept_invite(token: str, body: InviteAccept, db: AsyncClient = Depend
         "used_by": uid,
         "used_at": datetime.now(timezone.utc).isoformat(),
     }).eq("id", inv["id"]).execute()
+    invalidate_owner_cache(str(inv["owner_id"]))
+    invalidate_profile_cache(uid)
 
     return {
         "message": "Account created! Check your email inbox to verify your email, then sign in.",
