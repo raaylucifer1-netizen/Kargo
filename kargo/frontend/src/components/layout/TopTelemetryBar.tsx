@@ -1,7 +1,7 @@
 "use client";
 import { Crown, HelpCircle, Lock, LogOut, Menu, X } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import PlanUpgradeModal from "@/components/owner/PlanUpgradeModal";
 import KargoLogo from "@/components/ui/KargoLogo";
@@ -13,6 +13,7 @@ import ThemeToggle from "./ThemeToggle";
 export default function TopTelemetryBar({ title }: { title: string }) {
   const { profile, warehouses } = useSession();
   const pathname = usePathname();
+  const router = useRouter();
   const [clock, setClock] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
@@ -33,7 +34,7 @@ export default function TopTelemetryBar({ title }: { title: string }) {
       window.location.protocol === "tauri:" ||
       Boolean((window as { Capacitor?: unknown }).Capacitor);
     if (isNativeOrLocal) {
-      window.location.assign("/login");
+      router.replace("/login");
     } else {
       window.location.assign("https://kargospartans.vercel.app/?logout=1");
     }
@@ -198,8 +199,13 @@ export default function TopTelemetryBar({ title }: { title: string }) {
                   type="button"
                   onClick={async () => {
                     setDrawerOpen(false);
-                    if (window.location.hostname === "localhost") {
-                      window.location.assign("/super-admin");
+                    const isNativeOrLocal =
+                      window.location.hostname === "localhost" ||
+                      window.location.protocol === "capacitor:" ||
+                      window.location.protocol === "tauri:" ||
+                      Boolean((window as { Capacitor?: unknown }).Capacitor);
+                    if (isNativeOrLocal) {
+                      router.push("/super-admin");
                       return;
                     }
                     const { data } = await createClient().auth.getSession();

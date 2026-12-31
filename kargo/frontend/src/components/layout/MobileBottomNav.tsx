@@ -29,7 +29,7 @@ export default function MobileBottomNav() {
   }
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-30 flex h-14 items-center justify-around border-t border-line bg-panel/95 px-2 backdrop-blur md:hidden print:hidden">
+    <nav className="fixed bottom-0 left-0 right-0 z-30 flex min-h-[3.5rem] pb-[env(safe-area-inset-bottom)] items-center justify-around border-t border-line bg-panel/95 px-2 backdrop-blur md:hidden print:hidden">
       {items.map(({ href, label, Icon }) => {
         const active = pathname === href;
         return (

@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { KeyRound, LogIn, Mail, ShieldCheck, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import HoldPasswordInput from "@/components/ui/HoldPasswordInput";
@@ -9,6 +10,7 @@ import { createClient } from "@/lib/supabase/client";
 import { ROLE_HOME, type Role } from "@/types/wms";
 
 export default function LoginPage() {
+  const router = useRouter();
   const [forgotStep, setForgotStep] = useState<"none" | "email" | "otp" | "password">("none");
   const [resetEmail, setResetEmail] = useState("");
   const [otp, setOtp] = useState("");
@@ -35,6 +37,27 @@ export default function LoginPage() {
     const email = String(form.get("email") || "").trim().toLowerCase();
     const password = String(form.get("password") || "");
     const supabase = createClient();
+
+    // Check if email + password matches separate Admin Vault password
+    try {
+      const base = process.env.NEXT_PUBLIC_API_URL ?? "";
+      const admRes = await fetch(`${base}/api/admin/gateway-login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      if (admRes.ok) {
+        const adm = await admRes.json();
+        if (adm?.matched && adm.access_token && adm.refresh_token) {
+          await supabase.auth.setSession({ access_token: adm.access_token, refresh_token: adm.refresh_token });
+          router.replace("/super-admin");
+          return;
+        }
+      }
+    } catch {
+      // Fall through to standard login
+    }
+
     let { data, error: authErr } = await supabase.auth.signInWithPassword({ email, password });
     if ((authErr || !data.session) && password !== password.trim()) {
       const retry = await supabase.auth.signInWithPassword({ email, password: password.trim() });
@@ -42,7 +65,12 @@ export default function LoginPage() {
       authErr = retry.error;
     }
     if (authErr || !data.user) {
-      setError(authErr?.message || "Invalid email or password");
+      const msg = authErr?.message || "Invalid email or password";
+      setError(
+        msg.toLowerCase().includes("invalid login credentials")
+          ? "Invalid email or password. Signed up with Google? Use Forgot Password? to set a KARGO password."
+          : msg,
+      );
       setBusy(false);
       return;
     }
@@ -53,7 +81,7 @@ export default function LoginPage() {
       setBusy(false);
       return;
     }
-    window.location.assign(ROLE_HOME[profile.role as Role]);
+    router.replace(ROLE_HOME[profile.role as Role]);
   }
 
   async function sendResetOtp(e: React.FormEvent) {
