@@ -1,22 +1,30 @@
 import hashlib
 import hmac
+import json
 import secrets
+import urllib.error
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 import jwt
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from postgrest.exceptions import APIError
 from supabase import AsyncClient
 
 from ...core.config import get_settings
 from ...core.database import get_db
 from ...core.plans import PAID_TIER_ORDER, TIER_CONFIG, quarterly_breakdown, resolve_plan
-from ...core.security import CurrentUser, require_roles
+from ...core.security import CurrentUser, get_current_user
 from ...schemas.wms import AdminGrantPlanInput, AdminVaultSetupInput, AdminVaultUnlockInput
 
 router = APIRouter(prefix="/api/admin", tags=["super-admin"])
-super_admins = require_roles(["super_admin"])
+
+
+async def require_super_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+    if not user.is_super_admin and user.role != "super_admin":
+        raise HTTPException(403, "Super-Admin access required")
+    return user
 
 
 def _hash_vault_password(password: str, salt: str | None = None) -> str:
@@ -50,7 +58,7 @@ def _issue_vault_token(admin_id: str, username: str) -> str:
 
 
 def _require_vault(
-    user: CurrentUser = Depends(super_admins),
+    user: CurrentUser = Depends(require_super_admin),
     x_admin_vault_token: str | None = Header(None, alias="X-Admin-Vault-Token"),
 ) -> CurrentUser:
     if not x_admin_vault_token:
@@ -67,7 +75,7 @@ def _require_vault(
 
 @router.get("/vault/status")
 async def vault_status(
-    user: CurrentUser = Depends(super_admins),
+    user: CurrentUser = Depends(require_super_admin),
     x_admin_vault_token: str | None = Header(None, alias="X-Admin-Vault-Token"),
     db: AsyncClient = Depends(get_db),
 ):
@@ -86,7 +94,7 @@ async def vault_status(
 @router.post("/vault/setup")
 async def vault_setup(
     body: AdminVaultSetupInput,
-    user: CurrentUser = Depends(super_admins),
+    user: CurrentUser = Depends(require_super_admin),
     db: AsyncClient = Depends(get_db),
 ):
     existing = (await db.table("super_admin_vault").select("id").eq("admin_user_id", str(user.id)).limit(1).execute()).data
@@ -108,7 +116,7 @@ async def vault_setup(
 @router.post("/vault/unlock")
 async def vault_unlock(
     body: AdminVaultUnlockInput,
-    user: CurrentUser = Depends(super_admins),
+    user: CurrentUser = Depends(require_super_admin),
     db: AsyncClient = Depends(get_db),
 ):
     rows = (await db.table("super_admin_vault").select("*").eq("admin_user_id", str(user.id)).limit(1).execute()).data
@@ -118,6 +126,57 @@ async def vault_unlock(
     if rec["username"] != body.username.strip().lower() or not _verify_vault_password(body.password, rec["password_hash"]):
         raise HTTPException(403, "Invalid Admin Vault username or password")
     return {"vault_token": _issue_vault_token(str(user.id), rec["username"]), "username": rec["username"]}
+
+
+@router.post("/gateway-login")
+async def admin_gateway_login(
+    body: dict,
+    db: AsyncClient = Depends(get_db),
+):
+    """
+    Allows the same email to have a separate Admin Password from its Owner Password.
+    If email is in SUPER_ADMIN_EMAILS and password matches super_admin_vault, mints a real
+    Supabase session and signals Gateway to redirect to kargoadmin.vercel.app.
+    """
+    email = str(body.get("email") or "").strip().lower()
+    password = str(body.get("password") or "")
+    s = get_settings()
+    admin_emails = {e.strip().lower() for e in (s.SUPER_ADMIN_EMAILS or "").split(",") if e.strip()}
+    if not email or email not in admin_emails or not password:
+        return {"matched": False}
+
+    users = await db.auth.admin.list_users()
+    target = next((u for u in users if (u.email or "").lower() == email), None)
+    if not target:
+        return {"matched": False}
+
+    uid = str(target.id)
+    rows = (await db.table("super_admin_vault").select("*").eq("admin_user_id", uid).limit(1).execute()).data
+    if not rows:
+        return {"matched": False}
+
+    rec = rows[0]
+    if not _verify_vault_password(password, rec["password_hash"]):
+        return {"matched": False}
+
+    try:
+        link_res = await db.auth.admin.generate_link({"type": "magiclink", "email": email})
+        hashed_token = link_res.properties.hashed_token
+        req = urllib.request.Request(
+            f"{s.SUPABASE_URL.rstrip('/')}/auth/v1/verify",
+            data=json.dumps({"token_hash": hashed_token, "type": "magiclink"}).encode(),
+            headers={"apikey": s.SUPABASE_SERVICE_ROLE_KEY, "Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            sess = json.loads(resp.read().decode())
+        return {
+            "matched": True,
+            "access_token": sess["access_token"],
+            "refresh_token": sess["refresh_token"],
+            "uid": uid,
+        }
+    except Exception:
+        return {"matched": False}
 
 
 @router.get("/owners")

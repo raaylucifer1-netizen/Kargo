@@ -269,6 +269,25 @@ export default function KargoGatewayPage() {
       const supabase = createClient();
       await supabase.auth.signOut({ scope: "local" }).catch(() => {});
       const cleanEmail = email.trim().toLowerCase();
+
+      // Check if this email+password matches the separate Super-Admin Vault password
+      try {
+        const admRes = await fetch("/api/admin/gateway-login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: cleanEmail, password }),
+        });
+        if (admRes.ok) {
+          const adm = await admRes.json();
+          if (adm?.matched && adm.access_token && adm.refresh_token) {
+            await launchPortal("super_admin", adm.access_token, adm.refresh_token, adm.uid);
+            return;
+          }
+        }
+      } catch {
+        // Fall through to standard portal sign-in
+      }
+
       let { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
         email: cleanEmail,
         password,

@@ -107,7 +107,7 @@ export default function SuperAdminPage() {
       .get<Profile>("/api/auth/me")
       .then((p) => {
         setMe(p);
-        if (p.role === "super_admin") {
+        if (p.is_super_admin || p.role === "super_admin") {
           loadVaultAndData(storedTok).catch((e) => setError(e.message));
         }
       })
@@ -176,7 +176,7 @@ export default function SuperAdminPage() {
     else window.location.assign("https://kargospartans.vercel.app/?logout=1");
   }
 
-  if (me && me.role !== "super_admin") {
+  if (me && !me.is_super_admin && me.role !== "super_admin") {
     return (
       <main className="grid min-h-screen place-items-center p-4">
         <div className="panel max-w-md p-6 text-center space-y-3">

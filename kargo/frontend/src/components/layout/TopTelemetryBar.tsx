@@ -192,6 +192,16 @@ export default function TopTelemetryBar({ title }: { title: string }) {
                   <Crown size={15} /> Subscription &amp; Plans
                 </button>
               )}
+
+              {profile.is_super_admin && (
+                <a
+                  href={typeof window !== "undefined" && window.location.hostname === "localhost" ? "/super-admin" : "https://kargoadmin.vercel.app/super-admin"}
+                  onClick={() => setDrawerOpen(false)}
+                  className="btn w-full justify-start border-warn/50 text-warn"
+                >
+                  <Lock size={15} /> KARGO Admin Vault
+                </a>
+              )}
             </div>
 
             <div className="border-t border-line pt-3 flex items-center justify-between gap-2">

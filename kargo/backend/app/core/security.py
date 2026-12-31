@@ -55,6 +55,7 @@ class CurrentUser(BaseModel):
     employee_code: str | None = None
     email: str | None = None
     aal: str = "aal1"
+    is_super_admin: bool = False
     subscription_tier: str = "tier_4"
     features: dict[str, bool] = {}
     seat_limit: int | None = None
@@ -125,12 +126,7 @@ async def get_current_user(
     row = res.data[0]
     email = (claims.get("email") or "").strip().lower()
     admin_emails = {e.strip().lower() for e in (get_settings().SUPER_ADMIN_EMAILS or "").split(",") if e.strip()}
-    if email and email in admin_emails and row.get("role") != "super_admin":
-        try:
-            await db.table("profiles").update({"role": "super_admin"}).eq("id", row["id"]).execute()
-            row["role"] = "super_admin"
-        except Exception:
-            pass
+    is_super_admin = bool(email and email in admin_emails) or row.get("role") == "super_admin"
 
     oid = str(row.get("owner_id") or row["id"])
     code_map, sub, wh_res = await asyncio.gather(
@@ -142,6 +138,7 @@ async def get_current_user(
     row["employee_code"] = code_map.get(row["id"], row.get("employee_code"))
     row["email"] = claims.get("email")
     row["aal"] = claims.get("aal", "aal1")
+    row["is_super_admin"] = is_super_admin
     row["subscription_tier"] = sub["tier"]
     row["features"] = sub["features"]
     row["seat_limit"] = sub["seat_limit"]

@@ -15,6 +15,7 @@ export interface Profile {
   warehouse_id: string | null;
   email?: string | null;
   employee_code?: string | null;
+  is_super_admin?: boolean;
   subscription_tier?: SubscriptionTier;
   features?: Record<string, boolean>;
   seat_limit?: number | null;
