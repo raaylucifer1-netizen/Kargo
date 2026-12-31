@@ -32,15 +32,27 @@ export async function middleware(req: NextRequest) {
   };
 
   const path = req.nextUrl.pathname;
-  const isPublic = path === "/login" || path === "/signup" || path === "/join" || path === "/auth/handoff";
+  const host = (req.headers.get("host") || req.nextUrl.hostname || "").toLowerCase();
+  const isAdminHost = host.startsWith("kargoadmin");
+
+  if (isAdminHost && (path === "/" || path === "/login")) {
+    return go("/super-admin");
+  }
+
+  const isPublic = path === "/login" || path === "/signup" || path === "/join" || path === "/auth/handoff" || path === "/super-admin";
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return isPublic ? res : go("/login");
+  if (!user) return isPublic ? res : go(isAdminHost ? "/super-admin" : "/login");
+
+  if (isAdminHost && path === "/super-admin") {
+    return res;
+  }
 
   const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
-  if (!profile) return isPublic ? res : go("/login?error=no-profile");
+  if (!profile) return isPublic ? res : go(isAdminHost ? "/super-admin" : "/login?error=no-profile");
 
   const role = profile.role as Role;
-  if (isPublic || path === "/") return go(ROLE_HOME[role]);
+  if (path === "/super-admin") return res;
+  if (isPublic || path === "/") return go(isAdminHost ? "/super-admin" : ROLE_HOME[role]);
   const rule = Object.entries(ACCESS).find(([prefix]) => path === prefix || path.startsWith(`${prefix}/`));
   return rule && !rule[1].includes(role) ? go(ROLE_HOME[role]) : res;
 }

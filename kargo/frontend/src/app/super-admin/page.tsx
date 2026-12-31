@@ -90,7 +90,7 @@ export default function SuperAdminPage() {
   const loadVaultAndData = useCallback(async (tok: string) => {
     const st = await adminFetch<{ initialized: boolean; unlocked: boolean; username_hint?: string }>("/api/admin/vault/status", tok);
     setVaultInit(st.initialized);
-    if (st.username_hint && !username) setUsername(st.username_hint);
+    if (st.username_hint) setUsername((prev) => prev || st.username_hint!);
     if (st.unlocked && tok) {
       const data = await adminFetch<AdminOverview>("/api/admin/owners", tok);
       setOverview(data);
@@ -98,7 +98,7 @@ export default function SuperAdminPage() {
       setOverview(null);
       if (!st.unlocked) sessionStorage.removeItem(VAULT_KEY);
     }
-  }, [username]);
+  }, []);
 
   const initAdminSession = useCallback(async (tok: string) => {
     const supabase = createClient();
