@@ -13,6 +13,7 @@ from supabase import AsyncClient
 from .config import get_settings
 from .database import get_db
 from .plans import get_owner_subscription
+from .privacy import decrypt_pii
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -141,6 +142,7 @@ async def get_current_user(
         if row.get("role") in restricted:
             raise HTTPException(403, f"Access to the {str(row.get('role')).upper()} portal has been restricted by KARGO Admin.")
     row["warehouse_ids"] = [w["id"] for w in (wh_res.data or [])]
+    row["full_name"] = decrypt_pii(oid, row.get("full_name"))
     row["employee_code"] = code_map.get(row["id"], row.get("employee_code"))
     row["email"] = claims.get("email")
     row["aal"] = claims.get("aal", "aal1")

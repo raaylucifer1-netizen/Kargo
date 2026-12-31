@@ -20,6 +20,7 @@ from supabase import AsyncClient
 from ...core.config import get_settings
 from ...core.database import get_db
 from ...core.plans import PAID_TIER_ORDER, TIER_CONFIG, get_owner_subscription, resolve_plan
+from ...core.privacy import decrypt_pii, encrypt_pii
 from ...core.security import CurrentUser, bearer, decode_token, get_current_user, owner_employee_code_map, require_roles, validate_real_email
 from ...schemas.wms import (
     ForgotPasswordResetInput, HandoffCreateInput, HandoffExchangeInput,
@@ -332,6 +333,8 @@ async def export_organization_backup(user: CurrentUser = Depends(require_roles([
     whs = (await db.table("warehouses").select("*").eq("owner_id", oid).execute()).data
     wh_ids = [w["id"] for w in whs]
     staff = (await db.table("profiles").select("id,employee_code,full_name,role,warehouse_id,created_at").eq("owner_id", oid).execute()).data
+    for s in staff:
+        s["full_name"] = decrypt_pii(oid, s.get("full_name"))
     cats = (await db.table("categories").select("*").eq("owner_id", oid).execute()).data
     mats = (await db.table("materials").select("*").eq("owner_id", oid).execute()).data
     stock = (await db.table("current_stock").select("*").in_("warehouse_id", wh_ids).execute()).data if wh_ids else []
@@ -615,7 +618,7 @@ async def list_staff(user: CurrentUser = Depends(require_roles(["owner", "manage
     code_map = await owner_employee_code_map(db, oid)
     users = await db.auth.admin.list_users()
     user_map = {str(u.id): {"email": u.email, "last_sign_in_at": str(u.last_sign_in_at) if u.last_sign_in_at else None} for u in users}
-    return [{**p, "employee_code": code_map.get(p["id"], p.get("employee_code")), **user_map.get(p["id"], {"email": None, "last_sign_in_at": None})} for p in profiles]
+    return [{**p, "full_name": decrypt_pii(oid, p.get("full_name")), "employee_code": code_map.get(p["id"], p.get("employee_code")), **user_map.get(p["id"], {"email": None, "last_sign_in_at": None})} for p in profiles]
 
 
 @router.post("/staff", status_code=201)
@@ -639,7 +642,7 @@ async def create_staff(body: StaffCreate, request: Request, user: CurrentUser = 
     oid = str(user.owner_id or user.id)
     row = {
         "id": str(uid),
-        "full_name": body.full_name,
+        "full_name": encrypt_pii(oid, body.full_name) if body.role != "owner" else body.full_name,
         "role": body.role,
         "warehouse_id": str(body.warehouse_id) if body.role != "owner" and body.warehouse_id else None,
         "owner_id": oid,
@@ -650,6 +653,7 @@ async def create_staff(body: StaffCreate, request: Request, user: CurrentUser = 
         raise HTTPException(400, f"Could not save staff profile: {e.message}")
     code_map = await owner_employee_code_map(db, oid)
     data = res.data[0]
+    data["full_name"] = decrypt_pii(oid, data.get("full_name"))
     data["employee_code"] = code_map.get(data["id"], data.get("employee_code"))
     ip = request.client.host if request.client else None
     await _log_security_event(
@@ -892,7 +896,7 @@ async def accept_invite(token: str, body: InviteAccept, db: AsyncClient = Depend
 
     await _upsert_profile_with_code(db, {
         "id": uid,
-        "full_name": body.full_name,
+        "full_name": encrypt_pii(str(inv["owner_id"]), body.full_name) if inv["role"] != "owner" else body.full_name,
         "role": inv["role"],
         "warehouse_id": inv["warehouse_id"],
         "owner_id": inv["owner_id"],

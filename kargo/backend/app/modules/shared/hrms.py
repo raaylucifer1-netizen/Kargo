@@ -10,6 +10,7 @@ from supabase import AsyncClient
 from ...core.config import get_settings
 from ...core.database import get_db
 from ...core.plans import check_and_consume_trial
+from ...core.privacy import decrypt_pii
 from ...core.security import CurrentUser, get_current_user, owner_employee_code_map, owner_scope_id, require_feature, require_roles, scoped_warehouse
 from ...schemas.wms import (
     AttendanceMark,
@@ -110,6 +111,9 @@ async def my_status(user: CurrentUser = Depends(get_current_user), db: AsyncClie
                       .eq("replacement_user_id", str(user.id))
                       .eq("status", "APPROVED")
                       .order("work_date", desc=True).limit(10).execute()).data
+    for sw in assigned_swaps:
+        if sw.get("requester") and sw["requester"].get("full_name"):
+            sw["requester"]["full_name"] = decrypt_pii(oid, sw["requester"]["full_name"])
     return {
         "today": today,
         "employee_code": user.employee_code,
@@ -221,7 +225,7 @@ async def list_shifts(user: CurrentUser = Depends(get_current_user), db: AsyncCl
         if c.get("shift_id") and p and p.get("owner_id") == oid:
             by_shift.setdefault(c["shift_id"], []).append({
                 "user_id": p["id"],
-                "full_name": p["full_name"],
+                "full_name": decrypt_pii(oid, p["full_name"]),
                 "role": p["role"],
                 "employee_code": p.get("employee_code"),
                 "willing_to_swap": c.get("willing_to_swap", False),
@@ -307,7 +311,7 @@ async def daily_attendance(work_date: date | None = None, warehouse_id: UUID | N
         rows.append({
             "user_id": s["id"],
             "employee_code": code_map.get(s["id"], s.get("employee_code")),
-            "full_name": s["full_name"],
+            "full_name": decrypt_pii(oid, s["full_name"]),
             "role": s["role"],
             "warehouse_id": s["warehouse_id"],
             "warehouse_name": s["warehouses"]["name"] if s.get("warehouses") else "All Sites",
@@ -366,6 +370,11 @@ async def list_shift_requests(user: CurrentUser = Depends(get_current_user), db:
             return {"items": [], "candidates": []}
         q = q.in_("warehouse_id", wh_ids)
     reqs = (await q.execute()).data
+    for r in reqs:
+        if r.get("requester") and r["requester"].get("full_name"):
+            r["requester"]["full_name"] = decrypt_pii(oid, r["requester"]["full_name"])
+        if r.get("replacement") and r["replacement"].get("full_name"):
+            r["replacement"]["full_name"] = decrypt_pii(oid, r["replacement"]["full_name"])
 
     candidates: list[dict] = []
     if user.role in ("manager", "owner"):
@@ -376,7 +385,7 @@ async def list_shift_requests(user: CurrentUser = Depends(get_current_user), db:
         cfgs = {c["user_id"]: c for c in (await db.table("employee_payroll_config").select("user_id,shift_id,willing_to_swap").execute()).data}
         code_map = await owner_employee_code_map(db, oid)
         candidates = [
-            {**s, "employee_code": code_map.get(s["id"], s.get("employee_code")), "shift_id": cfgs.get(s["id"], {}).get("shift_id"), "willing_to_swap": cfgs.get(s["id"], {}).get("willing_to_swap", False)}
+            {**s, "full_name": decrypt_pii(oid, s.get("full_name")), "employee_code": code_map.get(s["id"], s.get("employee_code")), "shift_id": cfgs.get(s["id"], {}).get("shift_id"), "willing_to_swap": cfgs.get(s["id"], {}).get("willing_to_swap", False)}
             for s in staff
         ]
     return {"items": reqs, "candidates": candidates}
@@ -507,7 +516,7 @@ async def salary_sheet(month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$")
         rows.append({
             "user_id": uid,
             "employee_code": code_map.get(uid, s.get("employee_code")),
-            "full_name": s["full_name"],
+            "full_name": decrypt_pii(oid, s["full_name"]),
             "role": s["role"],
             "warehouse_name": s["warehouses"]["name"] if s.get("warehouses") else "All Sites",
             "shift": cfg.get("shifts"),
