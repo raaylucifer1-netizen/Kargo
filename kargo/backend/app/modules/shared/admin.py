@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import json
 import secrets
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -373,6 +374,37 @@ async def list_app_releases(
         if "app_releases" in str(e.message):
             return {"releases": []}
         raise HTTPException(400, f"Could not load releases: {e.message}")
+
+
+@router.post("/releases/upload-url")
+async def create_release_upload_url(
+    filename: str = "kargo-ota-bundle.zip",
+    version: str = "1.0.1",
+    user: CurrentUser = Depends(_require_vault),
+    db: AsyncClient = Depends(get_db),
+):
+    bucket = "kargo-releases"
+    try:
+        buckets = await db.storage.list_buckets()
+        if not any(getattr(b, "name", None) == bucket or getattr(b, "id", None) == bucket for b in (buckets or [])):
+            await db.storage.create_bucket(bucket, options={"public": True})
+    except Exception:
+        pass
+
+    safe_name = "".join(ch for ch in filename if ch.isalnum() or ch in "._-") or "release.zip"
+    safe_ver = "".join(ch for ch in version if ch.isalnum() or ch in "._-") or "1.0.0"
+    path = f"v{safe_ver}/{int(time.time())}_{safe_name}"
+    try:
+        signed = await db.storage.from_(bucket).create_signed_upload_url(path)
+        pub_url = await db.storage.from_(bucket).get_public_url(path)
+        return {
+            "signed_url": signed.get("signed_url") or signed.get("signedUrl"),
+            "token": signed.get("token"),
+            "path": path,
+            "public_url": pub_url,
+        }
+    except Exception as e:
+        raise HTTPException(400, f"Could not prepare release upload: {e}")
 
 
 @router.post("/releases")

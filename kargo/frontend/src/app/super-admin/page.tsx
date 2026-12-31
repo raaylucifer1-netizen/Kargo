@@ -110,6 +110,7 @@ export default function SuperAdminPage() {
   const [relType, setRelType] = useState<"ota" | "apk">("ota");
   const [relBundleUrl, setRelBundleUrl] = useState("");
   const [relApkUrl, setRelApkUrl] = useState("");
+  const [relFile, setRelFile] = useState<File | null>(null);
   const [relNotes, setRelNotes] = useState("");
   const [relForce, setRelForce] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -359,6 +360,31 @@ export default function SuperAdminPage() {
     setError("");
     setNotice("");
     try {
+      let finalBundleUrl = relBundleUrl.trim() || null;
+      let finalApkUrl = relApkUrl.trim() || null;
+
+      if (relFile) {
+        const upMeta = await adminFetch<{ signed_url: string; public_url: string }>(
+          `/api/admin/releases/upload-url?filename=${encodeURIComponent(relFile.name)}&version=${encodeURIComponent(relVersion.trim())}`,
+          vaultToken,
+          { method: "POST" },
+        );
+        const putRes = await fetch(upMeta.signed_url, {
+          method: "PUT",
+          headers: { "Content-Type": relFile.type || "application/octet-stream" },
+          body: relFile,
+        });
+        if (!putRes.ok) {
+          throw new Error(`File upload failed (${putRes.status})`);
+        }
+        if (relType === "ota") finalBundleUrl = upMeta.public_url;
+        else finalApkUrl = upMeta.public_url;
+      }
+
+      if ((relType === "ota" && !finalBundleUrl) || (relType === "apk" && !finalApkUrl)) {
+        throw new Error(`Please select a ${relType === "ota" ? ".zip" : ".apk"} file or paste a URL`);
+      }
+
       const res = await adminFetch<{ message: string }>("/api/admin/releases", vaultToken, {
         method: "POST",
         body: JSON.stringify({
@@ -366,14 +392,15 @@ export default function SuperAdminPage() {
           version: relVersion.trim(),
           version_code: Number(relCode),
           update_type: relType,
-          bundle_url: relBundleUrl.trim() || null,
-          apk_url: relApkUrl.trim() || null,
+          bundle_url: finalBundleUrl,
+          apk_url: finalApkUrl,
           release_notes: relNotes.trim(),
           force_update: relForce,
         }),
       });
       setNotice(res.message);
       setRelNotes("");
+      setRelFile(null);
       await loadVaultAndData(vaultToken);
     } catch (err) {
       setError((err as Error).message);
@@ -757,17 +784,25 @@ export default function SuperAdminPage() {
               </select>
             </label>
             <label className="block sm:col-span-3">
-              <span className="label">{relType === "ota" ? "OTA Bundle ZIP URL (GitHub Release)" : "Signed APK URL (GitHub Release)"}</span>
+              <span className="label">Upload {relType === "ota" ? "Update .ZIP File" : "Signed .APK File"} (No GitHub Needed)</span>
+              <input
+                className="input py-1.5 text-xs file:mr-2 file:rounded file:border-0 file:bg-ok/15 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-ok"
+                type="file"
+                accept={relType === "ota" ? ".zip,application/zip" : ".apk,application/vnd.android.package-archive"}
+                onChange={(e) => setRelFile(e.target.files?.[0] ?? null)}
+              />
+            </label>
+            <label className="block sm:col-span-2">
+              <span className="label">Or Paste URL (Optional)</span>
               <input
                 className="input"
                 type="url"
-                required
                 value={relType === "ota" ? relBundleUrl : relApkUrl}
                 onChange={(e) => (relType === "ota" ? setRelBundleUrl(e.target.value) : setRelApkUrl(e.target.value))}
-                placeholder="https://github.com/raaylucifer1-netizen/Kargo/releases/download/..."
+                placeholder="Auto-filled when uploading file"
               />
             </label>
-            <label className="block sm:col-span-4">
+            <label className="block sm:col-span-3">
               <span className="label">What&apos;s New (Shown in User Popup)</span>
               <input className="input" value={relNotes} onChange={(e) => setRelNotes(e.target.value)} placeholder="Faster barcode scanning & UI improvements" />
             </label>
@@ -776,7 +811,7 @@ export default function SuperAdminPage() {
               <span>Force Update</span>
             </label>
             <button type="submit" disabled={busy} className="btn border-ok/50 bg-ok/15 text-ok text-xs min-h-[38px]">
-              Publish Update
+              {busy ? "Uploading..." : "Upload & Publish"}
             </button>
           </form>
 
