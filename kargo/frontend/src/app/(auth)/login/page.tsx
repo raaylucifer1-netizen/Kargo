@@ -19,6 +19,10 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    if (window.location.hostname.startsWith("kargoadmin")) {
+      window.location.replace("/super-admin");
+      return;
+    }
     if (window.location.search.includes("no-profile")) setError("This account has no role assigned. Contact the owner.");
   }, []);
 

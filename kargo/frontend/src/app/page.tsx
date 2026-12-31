@@ -9,6 +9,10 @@ export default function Home() {
 
   useEffect(() => {
     let cancelled = false;
+    if (typeof window !== "undefined" && window.location.hostname.startsWith("kargoadmin")) {
+      router.replace("/super-admin");
+      return;
+    }
     (async () => {
       const supabase = createClient();
       const { data } = await supabase.auth.getSession();

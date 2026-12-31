@@ -69,6 +69,9 @@ async function adminFetch<T>(path: string, vaultToken: string, init: RequestInit
 
 export default function SuperAdminPage() {
   const [me, setMe] = useState<Profile | null>(null);
+  const [needsAuth, setNeedsAuth] = useState(false);
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
   const [vaultInit, setVaultInit] = useState<boolean | null>(null);
   const [vaultToken, setVaultToken] = useState("");
   const [username, setUsername] = useState("");
@@ -97,22 +100,81 @@ export default function SuperAdminPage() {
     }
   }, [username]);
 
+  const initAdminSession = useCallback(async (tok: string) => {
+    const supabase = createClient();
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) {
+      setNeedsAuth(true);
+      return;
+    }
+    setNeedsAuth(false);
+    const p = await api.get<Profile>("/api/auth/me");
+    setMe(p);
+    if (p.is_super_admin || p.role === "super_admin") {
+      await loadVaultAndData(tok);
+    }
+  }, [loadVaultAndData]);
+
   useEffect(() => {
     const savedTheme = localStorage.getItem("kargo-theme");
     if (savedTheme) document.documentElement.dataset.theme = savedTheme;
 
     const storedTok = sessionStorage.getItem(VAULT_KEY) || "";
     setVaultToken(storedTok);
-    api
-      .get<Profile>("/api/auth/me")
-      .then((p) => {
-        setMe(p);
-        if (p.is_super_admin || p.role === "super_admin") {
-          loadVaultAndData(storedTok).catch((e) => setError(e.message));
+    initAdminSession(storedTok).catch((e) => {
+      setError(e.message);
+      setNeedsAuth(true);
+    });
+  }, [initAdminSession]);
+
+  async function submitAdminLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      const supabase = createClient();
+      const cleanEmail = authEmail.trim().toLowerCase();
+      await supabase.auth.signOut({ scope: "local" }).catch(() => {});
+
+      let signedIn = false;
+      try {
+        const base = process.env.NEXT_PUBLIC_API_URL ?? "";
+        const admRes = await fetch(`${base}/api/admin/gateway-login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: cleanEmail, password: authPassword }),
+        });
+        if (admRes.ok) {
+          const adm = await admRes.json();
+          if (adm?.matched && adm.access_token && adm.refresh_token) {
+            const { error: sessErr } = await supabase.auth.setSession({
+              access_token: adm.access_token,
+              refresh_token: adm.refresh_token,
+            });
+            if (!sessErr) signedIn = true;
+          }
         }
-      })
-      .catch((e) => setError(e.message));
-  }, [loadVaultAndData]);
+      } catch {
+        // Fall through to standard email/password sign-in
+      }
+
+      if (!signedIn) {
+        const { data, error: authErr } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password: authPassword,
+        });
+        if (authErr || !data.session) {
+          throw new Error(authErr?.message || "Invalid admin email or password");
+        }
+      }
+
+      setAuthPassword("");
+      await initAdminSession("");
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
+  }
 
   async function submitVault(e: React.FormEvent) {
     e.preventDefault();
@@ -172,8 +234,56 @@ export default function SuperAdminPage() {
     sessionStorage.removeItem(VAULT_KEY);
     localStorage.removeItem("wos.session.v1");
     await createClient().auth.signOut({ scope: "local" }).catch(() => {});
-    if (window.location.hostname === "localhost") window.location.assign("/login");
-    else window.location.assign("https://kargospartans.vercel.app/?logout=1");
+    setMe(null);
+    setOverview(null);
+    setVaultInit(null);
+    setVaultToken("");
+    setNeedsAuth(true);
+  }
+
+  if (needsAuth) {
+    return (
+      <main className="grid min-h-screen place-items-center p-4 bg-canvas">
+        <ThemeToggle />
+        <form onSubmit={submitAdminLogin} className="panel w-full max-w-sm space-y-4 p-6">
+          <div className="flex flex-col items-center text-center space-y-1.5">
+            <KargoLogo size={42} />
+            <h1 className="font-mono text-lg font-bold tracking-wider">KARGO ADMIN PORTAL</h1>
+            <p className="text-xs text-muted">
+              Sign in with your authorized KARGO Admin email to set up or unlock your Admin Vault.
+            </p>
+          </div>
+
+          <label className="block">
+            <span className="label">Admin Email</span>
+            <input
+              type="email"
+              className="input"
+              required
+              autoComplete="email"
+              value={authEmail}
+              onChange={(e) => setAuthEmail(e.target.value)}
+            />
+          </label>
+          <label className="block">
+            <span className="label">Password</span>
+            <HoldPasswordInput
+              required
+              autoComplete="current-password"
+              value={authPassword}
+              onChange={(e) => setAuthPassword(e.target.value)}
+            />
+          </label>
+
+          {error && <p role="alert" className="text-xs text-crit">{error}</p>}
+
+          <button type="submit" disabled={busy} className="w-full min-h-[44px] rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-sm flex items-center justify-center gap-2 transition">
+            <ShieldCheck size={16} />
+            {busy ? "Signing in..." : "Continue to Admin Vault"}
+          </button>
+        </form>
+      </main>
+    );
   }
 
   if (me && !me.is_super_admin && me.role !== "super_admin") {
