@@ -1,9 +1,7 @@
 -- Super-Admin role, Vault credentials, and Front-Loaded Quarterly Billing (40% Q1 / 35% Q2 / 25% Q3 / 0% Q4)
 
--- 1. Allow 'super_admin' role in profiles
-alter table profiles drop constraint if exists profiles_role_check;
-alter table profiles add constraint profiles_role_check
-  check (role in ('gate', 'supervisor', 'manager', 'owner', 'cashier', 'super_admin'));
+-- 1. Add 'super_admin' to the user_role enum
+alter type user_role add value if not exists 'super_admin';
 
 -- 2. Extend owner_subscriptions & payment_orders for front-loaded quarterly billing
 alter table owner_subscriptions
