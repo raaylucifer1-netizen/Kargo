@@ -11,7 +11,7 @@ app.add_middleware(
     allow_origins=get_settings().cors_list,
     allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$|^capacitor://localhost$|^tauri://localhost$",
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-Admin-Vault-Token"],
 )
 
 
@@ -29,6 +29,7 @@ async def security_headers(request: Request, call_next):
 # Module B: add its routers to this tuple
 for module in (admin, auth, categories, hrms, inward, materials, payments, stock, reports, transfers):
     app.include_router(module.router)
+app.include_router(admin.public_router)
 
 
 @app.get("/health")

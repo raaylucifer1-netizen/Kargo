@@ -16,9 +16,10 @@ from ...core.config import get_settings
 from ...core.database import get_db
 from ...core.plans import PAID_TIER_ORDER, TIER_CONFIG, quarterly_breakdown, resolve_plan
 from ...core.security import CurrentUser, get_current_user
-from ...schemas.wms import AdminGrantPlanInput, AdminVaultSetupInput, AdminVaultUnlockInput
+from ...schemas.wms import AdminGrantPlanInput, AdminVaultSetupInput, AdminVaultUnlockInput, AppReleaseCreateInput
 
 router = APIRouter(prefix="/api/admin", tags=["super-admin"])
+public_router = APIRouter(prefix="/api/app", tags=["app-updates"])
 
 
 async def require_super_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
@@ -306,3 +307,112 @@ async def grant_owner_plan(
         else:
             raise HTTPException(400, f"Could not grant subscription: {e.message}")
     return {"message": f"Updated {plan['name']} ({body.status}) for owner", "tier": plan["tier"]}
+
+
+def _semver_tuple(v: str) -> tuple[int, ...]:
+    parts = []
+    for seg in (v or "0").lstrip("vV").split("."):
+        digits = "".join(ch for ch in seg if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts[:3])
+
+
+@public_router.get("/version")
+async def check_app_version(
+    current_version: str = "1.0.0",
+    version_code: int = 1,
+    platform: str = "android",
+    db: AsyncClient = Depends(get_db),
+):
+    try:
+        rows = (
+            await db.table("app_releases")
+            .select("*")
+            .eq("is_active", True)
+            .in_("platform", [platform, "all"])
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+        ).data
+    except APIError:
+        rows = []
+
+    if not rows:
+        return {"update_available": False, "latest_version": current_version, "version_code": version_code}
+
+    rel = rows[0]
+    latest_ver = str(rel["version"])
+    latest_code = int(rel.get("version_code") or 1)
+    is_newer = _semver_tuple(latest_ver) > _semver_tuple(current_version) or latest_code > version_code
+    return {
+        "update_available": is_newer,
+        "latest_version": latest_ver,
+        "version_code": latest_code,
+        "update_type": rel.get("update_type") or "ota",
+        "bundle_url": rel.get("bundle_url"),
+        "apk_url": rel.get("apk_url"),
+        "sha256": rel.get("sha256"),
+        "release_notes": rel.get("release_notes") or "",
+        "force_update": bool(rel.get("force_update", False)),
+    }
+
+
+@router.get("/releases")
+async def list_app_releases(
+    user: CurrentUser = Depends(_require_vault),
+    db: AsyncClient = Depends(get_db),
+):
+    try:
+        rows = (await db.table("app_releases").select("*").order("created_at", desc=True).limit(25).execute()).data
+        return {"releases": rows}
+    except APIError as e:
+        if "app_releases" in str(e.message):
+            return {"releases": []}
+        raise HTTPException(400, f"Could not load releases: {e.message}")
+
+
+@router.post("/releases")
+async def publish_app_release(
+    body: AppReleaseCreateInput,
+    user: CurrentUser = Depends(_require_vault),
+    db: AsyncClient = Depends(get_db),
+):
+    try:
+        await db.table("app_releases").update({"is_active": False}).eq("platform", body.platform).eq("is_active", True).execute()
+        row = (
+            await db.table("app_releases")
+            .insert({
+                "platform": body.platform,
+                "version": body.version.strip(),
+                "version_code": body.version_code,
+                "update_type": body.update_type,
+                "bundle_url": body.bundle_url.strip() if body.bundle_url else None,
+                "apk_url": body.apk_url.strip() if body.apk_url else None,
+                "sha256": body.sha256.strip() if body.sha256 else None,
+                "release_notes": body.release_notes.strip(),
+                "force_update": body.force_update,
+                "is_active": True,
+            })
+            .execute()
+        ).data[0]
+        return {"message": f"Published v{row['version']} ({row['update_type'].upper()})", "release": row}
+    except APIError as e:
+        raise HTTPException(400, f"Could not publish release (run migration 025 if table missing): {e.message}")
+
+
+@router.post("/releases/{release_id}/activate")
+async def activate_app_release(
+    release_id: UUID,
+    user: CurrentUser = Depends(_require_vault),
+    db: AsyncClient = Depends(get_db),
+):
+    rid = str(release_id)
+    found = (await db.table("app_releases").select("*").eq("id", rid).limit(1).execute()).data
+    if not found:
+        raise HTTPException(404, "Release not found")
+    rel = found[0]
+    await db.table("app_releases").update({"is_active": False}).eq("platform", rel["platform"]).eq("is_active", True).execute()
+    await db.table("app_releases").update({"is_active": True}).eq("id", rid).execute()
+    return {"message": f"Activated v{rel['version']} as live release"}

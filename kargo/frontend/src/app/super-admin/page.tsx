@@ -33,6 +33,21 @@ interface OwnerSummary {
   last_sign_in_at: string | null;
 }
 
+interface AppReleaseRow {
+  id: string;
+  platform: string;
+  version: string;
+  version_code: number;
+  update_type: "ota" | "apk";
+  bundle_url: string | null;
+  apk_url: string | null;
+  sha256: string | null;
+  release_notes: string;
+  force_update: boolean;
+  is_active: boolean;
+  created_at: string;
+}
+
 interface AdminOverview {
   owners: OwnerSummary[];
   totals: {
@@ -89,6 +104,14 @@ export default function SuperAdminPage() {
   const [grantCycle, setGrantCycle] = useState<"monthly" | "annual" | "quarterly_annual">("monthly");
   const [grantStatus, setGrantStatus] = useState<"active" | "trialing" | "suspended">("active");
   const [grantRestricted, setGrantRestricted] = useState<string[]>([]);
+  const [releases, setReleases] = useState<AppReleaseRow[]>([]);
+  const [relVersion, setRelVersion] = useState("1.0.1");
+  const [relCode, setRelCode] = useState(2);
+  const [relType, setRelType] = useState<"ota" | "apk">("ota");
+  const [relBundleUrl, setRelBundleUrl] = useState("");
+  const [relApkUrl, setRelApkUrl] = useState("");
+  const [relNotes, setRelNotes] = useState("");
+  const [relForce, setRelForce] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -98,8 +121,12 @@ export default function SuperAdminPage() {
     setVaultInit(st.initialized);
     if (st.username_hint) setUsername((prev) => prev || st.username_hint!);
     if (st.unlocked && tok) {
-      const data = await adminFetch<AdminOverview>("/api/admin/owners", tok);
+      const [data, relRes] = await Promise.all([
+        adminFetch<AdminOverview>("/api/admin/owners", tok),
+        adminFetch<{ releases: AppReleaseRow[] }>("/api/admin/releases", tok).catch(() => ({ releases: [] })),
+      ]);
       setOverview(data);
+      setReleases(relRes.releases || []);
     } else {
       setOverview(null);
       if (!st.unlocked) sessionStorage.removeItem(VAULT_KEY);
@@ -317,6 +344,50 @@ export default function SuperAdminPage() {
           reset_trial: false,
           restricted_portals: o.restricted_portals ?? [],
         }),
+      });
+      setNotice(res.message);
+      await loadVaultAndData(vaultToken);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
+  }
+
+  async function publishRelease(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await adminFetch<{ message: string }>("/api/admin/releases", vaultToken, {
+        method: "POST",
+        body: JSON.stringify({
+          platform: "android",
+          version: relVersion.trim(),
+          version_code: Number(relCode),
+          update_type: relType,
+          bundle_url: relBundleUrl.trim() || null,
+          apk_url: relApkUrl.trim() || null,
+          release_notes: relNotes.trim(),
+          force_update: relForce,
+        }),
+      });
+      setNotice(res.message);
+      setRelNotes("");
+      await loadVaultAndData(vaultToken);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
+  }
+
+  async function activateRelease(releaseId: string) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await adminFetch<{ message: string }>(`/api/admin/releases/${releaseId}/activate`, vaultToken, {
+        method: "POST",
       });
       setNotice(res.message);
       await loadVaultAndData(vaultToken);
@@ -659,6 +730,90 @@ export default function SuperAdminPage() {
             </table>
             {!shown.length && <p className="p-3 text-xs text-muted">No owners found.</p>}
           </div>
+        </section>
+
+        <section className="panel space-y-4 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold">Mobile App Release Manager (OTA &amp; APK Updates)</h2>
+              <p className="text-xs text-muted">Publish an update here — users on older KARGO app versions get an automatic Update popup.</p>
+            </div>
+          </div>
+
+          <form onSubmit={publishRelease} className="grid gap-3 rounded-xl border border-line bg-field p-3 sm:grid-cols-6 items-end">
+            <label className="block">
+              <span className="label">Version</span>
+              <input className="input font-mono" required value={relVersion} onChange={(e) => setRelVersion(e.target.value)} placeholder="1.0.1" />
+            </label>
+            <label className="block">
+              <span className="label">Code</span>
+              <input type="number" min={1} className="input font-mono" required value={relCode} onChange={(e) => setRelCode(Number(e.target.value))} />
+            </label>
+            <label className="block">
+              <span className="label">Type</span>
+              <select className="input" value={relType} onChange={(e) => setRelType(e.target.value as "ota" | "apk")}>
+                <option value="ota">OTA (Instant UI)</option>
+                <option value="apk">APK (Native)</option>
+              </select>
+            </label>
+            <label className="block sm:col-span-3">
+              <span className="label">{relType === "ota" ? "OTA Bundle ZIP URL (GitHub Release)" : "Signed APK URL (GitHub Release)"}</span>
+              <input
+                className="input"
+                type="url"
+                required
+                value={relType === "ota" ? relBundleUrl : relApkUrl}
+                onChange={(e) => (relType === "ota" ? setRelBundleUrl(e.target.value) : setRelApkUrl(e.target.value))}
+                placeholder="https://github.com/raaylucifer1-netizen/Kargo/releases/download/..."
+              />
+            </label>
+            <label className="block sm:col-span-4">
+              <span className="label">What&apos;s New (Shown in User Popup)</span>
+              <input className="input" value={relNotes} onChange={(e) => setRelNotes(e.target.value)} placeholder="Faster barcode scanning & UI improvements" />
+            </label>
+            <label className="flex items-center gap-2 text-xs pb-2 cursor-pointer">
+              <input type="checkbox" checked={relForce} onChange={(e) => setRelForce(e.target.checked)} />
+              <span>Force Update</span>
+            </label>
+            <button type="submit" disabled={busy} className="btn border-ok/50 bg-ok/15 text-ok text-xs min-h-[38px]">
+              Publish Update
+            </button>
+          </form>
+
+          {releases.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr>
+                    {["Version", "Type", "Notes", "Status", "Action"].map((h) => (
+                      <th key={h} className="th">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {releases.map((r) => (
+                    <tr key={r.id} className="hover:bg-field text-xs">
+                      <td className="td font-mono font-bold">v{r.version} ({r.version_code})</td>
+                      <td className="td uppercase font-mono">{r.update_type}</td>
+                      <td className="td text-muted">{r.release_notes || "—"} {r.force_update ? "· FORCED" : ""}</td>
+                      <td className="td">
+                        <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${r.is_active ? "border-ok/40 bg-ok/10 text-ok" : "border-line text-muted"}`}>
+                          {r.is_active ? "LIVE" : "ARCHIVED"}
+                        </span>
+                      </td>
+                      <td className="td">
+                        {!r.is_active && (
+                          <button type="button" disabled={busy} onClick={() => activateRelease(r.id)} className="btn min-h-[30px] px-2.5 text-xs border-warn/40 text-warn">
+                            Rollback / Activate
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       </main>
 

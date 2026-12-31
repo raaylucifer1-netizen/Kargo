@@ -41,6 +41,13 @@ jobs:
           mkdir -p kargo/mobile/www
           cp -r kargo/frontend/out/* kargo/mobile/www/
 
+      - name: Package OTA Live-Update Bundle (ZIP + SHA-256)
+        run: |
+          cd kargo/mobile/www
+          zip -r ../../kargo-ota-bundle.zip .
+          cd ../..
+          sha256sum kargo-ota-bundle.zip | tee kargo-ota-bundle.sha256
+
       - name: Install Capacitor & sync Android
         working-directory: kargo/mobile
         run: |
@@ -61,3 +68,11 @@ jobs:
         with:
           name: kargo-android-apk
           path: kargo/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload KARGO OTA Bundle
+        uses: actions/upload-artifact@v5
+        with:
+          name: kargo-ota-bundle
+          path: |
+            kargo/kargo-ota-bundle.zip
+            kargo/kargo-ota-bundle.sha256

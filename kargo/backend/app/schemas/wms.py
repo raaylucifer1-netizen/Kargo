@@ -236,6 +236,18 @@ class AdminGrantPlanInput(Strict):
     restricted_portals: list[Literal["owner", "manager", "supervisor", "gate"]] = []
 
 
+class AppReleaseCreateInput(Strict):
+    platform: Literal["android", "ios", "all"] = "android"
+    version: str = Field(min_length=3, max_length=32)
+    version_code: int = Field(ge=1, le=999999)
+    update_type: Literal["ota", "apk"] = "ota"
+    bundle_url: str | None = Field(None, max_length=500)
+    apk_url: str | None = Field(None, max_length=500)
+    sha256: str | None = Field(None, max_length=128)
+    release_notes: str = Field("", max_length=1000)
+    force_update: bool = False
+
+
 class PaymentVerifyInput(Strict):
     order_id: str = Field(min_length=4, max_length=120)
     payment_id: str | None = Field(None, max_length=120)
