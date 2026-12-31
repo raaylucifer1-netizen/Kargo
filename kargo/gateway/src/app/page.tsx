@@ -305,7 +305,12 @@ export default function KargoGatewayPage() {
 
       if (authErr || !authData.session) {
         setTurnstileReset((n) => n + 1);
-        setError(authErr?.message || "Invalid email or password");
+        const rawMsg = authErr?.message || "Invalid email or password";
+        setError(
+          rawMsg.toLowerCase().includes("invalid login credentials")
+            ? "Invalid email or password. Signed up with Google? Use 'Continue with Google' or 'Forgot Password?' to set a KARGO password."
+            : rawMsg,
+        );
         setBusy(false);
         return;
       }

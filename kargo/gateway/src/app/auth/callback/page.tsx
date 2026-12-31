@@ -2,6 +2,7 @@
 
 import { Building2, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
+import HoldPasswordInput from "@/components/HoldPasswordInput";
 import { createClient } from "@/lib/supabase/client";
 
 const ROLE_TARGETS: Record<string, { origin: string; next: string }> = {
@@ -16,6 +17,8 @@ export default function OAuthCallbackPage() {
   const [fullName, setFullName] = useState("");
   const [businessName, setBusinessName] = useState("");
   const [location, setLocation] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [token, setToken] = useState("");
   const [refresh, setRefresh] = useState("");
   const [busy, setBusy] = useState(false);
@@ -50,9 +53,21 @@ export default function OAuthCallbackPage() {
 
   async function completeOnboarding(e: React.FormEvent) {
     e.preventDefault();
+    if (password.length < 6) {
+      setError("KARGO password must be at least 6 characters");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError("Passwords do not match");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
+      const supabase = createClient();
+      const { error: pwErr } = await supabase.auth.updateUser({ password });
+      if (pwErr) throw new Error(pwErr.message);
+
       const res = await fetch("/api/auth/complete-oauth-owner", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -100,6 +115,14 @@ export default function OAuthCallbackPage() {
         <label className="block space-y-1">
           <span className="text-xs uppercase" style={{ color: "var(--kg-muted)" }}>City</span>
           <input className="w-full rounded-lg border px-3 py-2 text-sm" style={{ backgroundColor: "var(--kg-field)", borderColor: "var(--kg-border)", color: "var(--kg-ink)" }} required value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. Indore" />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-xs uppercase" style={{ color: "var(--kg-muted)" }}>Set KARGO Password (for Email Sign-In)</span>
+          <HoldPasswordInput required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-xs uppercase" style={{ color: "var(--kg-muted)" }}>Confirm Password</span>
+          <HoldPasswordInput required minLength={6} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
         </label>
         {error && <p className="text-xs text-red-500">{error}</p>}
         <button disabled={busy} className="w-full min-h-[46px] rounded-lg bg-emerald-600 text-white text-sm font-medium flex items-center justify-center gap-2">
