@@ -194,13 +194,31 @@ export default function TopTelemetryBar({ title }: { title: string }) {
               )}
 
               {profile.is_super_admin && (
-                <a
-                  href={typeof window !== "undefined" && window.location.hostname === "localhost" ? "/super-admin" : "https://kargoadmin.vercel.app/super-admin"}
-                  onClick={() => setDrawerOpen(false)}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setDrawerOpen(false);
+                    if (window.location.hostname === "localhost") {
+                      window.location.assign("/super-admin");
+                      return;
+                    }
+                    const { data } = await createClient().auth.getSession();
+                    if (data.session) {
+                      const hash = new URLSearchParams({
+                        access_token: data.session.access_token,
+                        refresh_token: data.session.refresh_token,
+                        expected_uid: data.session.user.id,
+                        next: "/super-admin",
+                      }).toString();
+                      window.location.assign(`https://kargoadmin.vercel.app/auth/handoff#${hash}`);
+                    } else {
+                      window.location.assign("https://kargoadmin.vercel.app/super-admin");
+                    }
+                  }}
                   className="btn w-full justify-start border-warn/50 text-warn"
                 >
                   <Lock size={15} /> KARGO Admin Vault
-                </a>
+                </button>
               )}
             </div>
 

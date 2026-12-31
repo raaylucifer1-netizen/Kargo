@@ -72,6 +72,10 @@ export default function SuperAdminPage() {
   const [needsAuth, setNeedsAuth] = useState(false);
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
+  const [forgotStep, setForgotStep] = useState<"none" | "email" | "otp" | "password">("none");
+  const [forgotOtp, setForgotOtp] = useState("");
+  const [newAuthPw, setNewAuthPw] = useState("");
+  const [confirmAuthPw, setConfirmAuthPw] = useState("");
   const [vaultInit, setVaultInit] = useState<boolean | null>(null);
   const [vaultToken, setVaultToken] = useState("");
   const [username, setUsername] = useState("");
@@ -164,12 +168,77 @@ export default function SuperAdminPage() {
           password: authPassword,
         });
         if (authErr || !data.session) {
-          throw new Error(authErr?.message || "Invalid admin email or password");
+          const msg = authErr?.message || "Invalid admin email or password";
+          throw new Error(
+            msg.toLowerCase().includes("invalid login credentials")
+              ? "Invalid email or password. Signed up with Google? Click 'Continue with Google' or 'Forgot Password?' below to set a password."
+              : msg,
+          );
         }
       }
 
       setAuthPassword("");
       await initAdminSession("");
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
+  }
+
+  async function continueWithGoogleAdmin() {
+    setError("");
+    const supabase = createClient();
+    const { error: oauthErr } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: `${window.location.origin}/super-admin` },
+    });
+    if (oauthErr) setError(oauthErr.message);
+  }
+
+  async function sendAdminResetOtp(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api.post("/api/auth/send-otp", { email: authEmail.trim().toLowerCase() });
+      setForgotOtp("");
+      setForgotStep("otp");
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
+  }
+
+  async function verifyAdminResetOtp(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api.post("/api/auth/verify-otp", { email: authEmail.trim().toLowerCase(), otp: forgotOtp.trim() });
+      setNewAuthPw("");
+      setConfirmAuthPw("");
+      setForgotStep("password");
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
+  }
+
+  async function confirmAdminResetPw(e: React.FormEvent) {
+    e.preventDefault();
+    if (newAuthPw.length < 6) { setError("Password must be at least 6 characters"); return; }
+    if (newAuthPw !== confirmAuthPw) { setError("Passwords do not match"); return; }
+    setBusy(true);
+    setError("");
+    try {
+      const res = await api.post<{ message: string }>("/api/auth/forgot-password/reset", {
+        email: authEmail.trim().toLowerCase(),
+        otp: forgotOtp.trim(),
+        new_password: newAuthPw,
+        confirm_password: confirmAuthPw,
+      });
+      setNotice(res.message);
+      setForgotStep("none");
     } catch (err) {
       setError((err as Error).message);
     }
@@ -245,7 +314,7 @@ export default function SuperAdminPage() {
     return (
       <main className="grid min-h-screen place-items-center p-4 bg-canvas">
         <ThemeToggle />
-        <form onSubmit={submitAdminLogin} className="panel w-full max-w-sm space-y-4 p-6">
+        <div className="panel w-full max-w-sm space-y-4 p-6">
           <div className="flex flex-col items-center text-center space-y-1.5">
             <KargoLogo size={42} />
             <h1 className="font-mono text-lg font-bold tracking-wider">KARGO ADMIN PORTAL</h1>
@@ -254,34 +323,104 @@ export default function SuperAdminPage() {
             </p>
           </div>
 
-          <label className="block">
-            <span className="label">Admin Email</span>
-            <input
-              type="email"
-              className="input"
-              required
-              autoComplete="email"
-              value={authEmail}
-              onChange={(e) => setAuthEmail(e.target.value)}
-            />
-          </label>
-          <label className="block">
-            <span className="label">Password</span>
-            <HoldPasswordInput
-              required
-              autoComplete="current-password"
-              value={authPassword}
-              onChange={(e) => setAuthPassword(e.target.value)}
-            />
-          </label>
+          {forgotStep === "none" ? (
+            <form onSubmit={submitAdminLogin} className="space-y-4">
+              <label className="block">
+                <span className="label">Admin Email</span>
+                <input
+                  type="email"
+                  className="input"
+                  required
+                  autoComplete="email"
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                />
+              </label>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <span className="label mb-0">Password</span>
+                  <button
+                    type="button"
+                    onClick={() => { setError(""); setNotice(""); setForgotStep("email"); }}
+                    className="text-[11px] text-ok hover:underline"
+                  >
+                    Forgot Password?
+                  </button>
+                </div>
+                <HoldPasswordInput
+                  required
+                  autoComplete="current-password"
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                />
+              </div>
 
-          {error && <p role="alert" className="text-xs text-crit">{error}</p>}
+              {notice && <p className="text-xs text-ok">{notice}</p>}
+              {error && <p role="alert" className="text-xs text-crit">{error}</p>}
 
-          <button type="submit" disabled={busy} className="w-full min-h-[44px] rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-sm flex items-center justify-center gap-2 transition">
-            <ShieldCheck size={16} />
-            {busy ? "Signing in..." : "Continue to Admin Vault"}
-          </button>
-        </form>
+              <button type="submit" disabled={busy} className="w-full min-h-[44px] rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-sm flex items-center justify-center gap-2 transition">
+                <ShieldCheck size={16} />
+                {busy ? "Signing in..." : "Continue to Admin Vault"}
+              </button>
+
+              <div className="flex items-center gap-2 text-[10px] text-muted uppercase tracking-wider">
+                <span className="h-px flex-1 bg-line" />
+                <span>or</span>
+                <span className="h-px flex-1 bg-line" />
+              </div>
+
+              <button
+                type="button"
+                onClick={continueWithGoogleAdmin}
+                className="btn w-full min-h-[42px] justify-center gap-2 text-xs"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                  <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
+                  <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z" />
+                  <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z" />
+                  <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
+                </svg>
+                Continue with Google
+              </button>
+            </form>
+          ) : forgotStep === "email" ? (
+            <form onSubmit={sendAdminResetOtp} className="space-y-4">
+              <p className="text-xs text-muted">Enter your Admin email to receive a 6-digit code and set a KARGO password.</p>
+              <label className="block">
+                <span className="label">Admin Email</span>
+                <input type="email" className="input" required value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} />
+              </label>
+              {error && <p role="alert" className="text-xs text-crit">{error}</p>}
+              <button type="submit" disabled={busy} className="btn-primary w-full justify-center">{busy ? "Sending..." : "Send Verification Code"}</button>
+              <button type="button" onClick={() => setForgotStep("none")} className="w-full text-center text-xs text-muted underline">Back to Sign In</button>
+            </form>
+          ) : forgotStep === "otp" ? (
+            <form onSubmit={verifyAdminResetOtp} className="space-y-4">
+              <p className="text-xs text-muted">Enter the 6-digit code sent to <strong className="text-ink">{authEmail}</strong>.</p>
+              <label className="block">
+                <span className="label">6-Digit Code</span>
+                <input className="input text-center font-mono tracking-[0.4em]" required maxLength={6} value={forgotOtp} onChange={(e) => setForgotOtp(e.target.value.replace(/\D/g, ""))} />
+              </label>
+              {error && <p role="alert" className="text-xs text-crit">{error}</p>}
+              <button type="submit" disabled={busy} className="btn-primary w-full justify-center">{busy ? "Verifying..." : "Verify Code"}</button>
+              <button type="button" onClick={() => setForgotStep("none")} className="w-full text-center text-xs text-muted underline">Back to Sign In</button>
+            </form>
+          ) : (
+            <form onSubmit={confirmAdminResetPw} className="space-y-4">
+              <p className="text-xs text-ok">Email verified! Set your KARGO password.</p>
+              <label className="block">
+                <span className="label">New Password</span>
+                <HoldPasswordInput required minLength={6} value={newAuthPw} onChange={(e) => setNewAuthPw(e.target.value)} />
+              </label>
+              <label className="block">
+                <span className="label">Confirm Password</span>
+                <HoldPasswordInput required minLength={6} value={confirmAuthPw} onChange={(e) => setConfirmAuthPw(e.target.value)} />
+              </label>
+              {error && <p role="alert" className="text-xs text-crit">{error}</p>}
+              <button type="submit" disabled={busy} className="btn-primary w-full justify-center">{busy ? "Saving..." : "Save Password"}</button>
+            </form>
+          )}
+        </div>
       </main>
     );
   }
