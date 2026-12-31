@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">KARGO</string>
-    <string name="title_activity_main">KARGO</string>
+    <string name="app_name">Kargo</string>
+    <string name="title_activity_main">Kargo</string>
     <string name="package_name">com.kargo.wms</string>
     <string name="custom_url_scheme">com.kargo.wms</string>
 </resources>

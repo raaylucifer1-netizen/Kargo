@@ -1,6 +1,6 @@
 {
   "appId": "com.kargo.wms",
-  "appName": "KARGO",
+  "appName": "Kargo",
   "webDir": "www",
   "server": {
     "androidScheme": "https",
