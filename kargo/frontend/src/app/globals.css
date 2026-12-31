@@ -22,7 +22,11 @@
   --text-muted: 100 116 139;
 }
 
-body { @apply bg-canvas text-ink font-sans antialiased selection:bg-ok/20 transition-colors duration-150; }
+body {
+  @apply bg-canvas text-ink font-sans antialiased selection:bg-ok/20 transition-colors duration-150;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
 :focus-visible { @apply outline outline-2 outline-offset-1 outline-out; }
 
 @layer components {
