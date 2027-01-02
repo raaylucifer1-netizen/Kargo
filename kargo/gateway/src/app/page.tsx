@@ -346,10 +346,9 @@ export default function KargoGatewayPage() {
 
   if (resuming) {
     return (
-      <main className="min-h-screen flex items-center justify-center p-4">
-        <div className="rounded-xl border px-5 py-4 text-xs font-mono tracking-wider text-emerald-500" style={{ backgroundColor: "var(--kg-panel)", borderColor: "var(--kg-border)" }}>
-          Resuming your KARGO session...
-        </div>
+      <main className="min-h-screen flex flex-col items-center justify-center gap-3 p-4">
+        <KargoLogo size={38} />
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-emerald-500/25 border-t-emerald-500" />
       </main>
     );
   }

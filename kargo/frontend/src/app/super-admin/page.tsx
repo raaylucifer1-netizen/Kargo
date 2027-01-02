@@ -565,8 +565,8 @@ export default function SuperAdminPage() {
 
   if (!me || vaultInit === null) {
     return (
-      <main className="grid min-h-screen place-items-center p-4 text-xs font-mono text-ok">
-        Verifying KARGO Super-Admin session...
+      <main className="grid min-h-screen place-items-center p-4 bg-canvas">
+        <div className="h-7 w-7 animate-spin rounded-full border-2 border-ok/25 border-t-ok" />
       </main>
     );
   }

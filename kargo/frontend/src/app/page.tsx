@@ -40,8 +40,8 @@ export default function Home() {
   }, [router]);
 
   return (
-    <main className="min-h-screen grid place-items-center bg-canvas text-xs font-mono text-ok">
-      Loading KARGO...
+    <main className="min-h-screen flex flex-col items-center justify-center gap-3 bg-canvas">
+      <div className="h-7 w-7 animate-spin rounded-full border-2 border-ok/25 border-t-ok" />
     </main>
   );
 }
